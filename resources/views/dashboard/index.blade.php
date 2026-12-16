@@ -7,32 +7,18 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon-192.png" />
     <link rel="stylesheet" href="/css/app.css" />
-    <meta name="theme-color" content="#2563eb" />
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js').catch(function(err){
-                    // Service worker optional — don't break PWA shell if registration fails.
-                });
-            });
-        }
-    </script>
+    <meta name="theme-color" content="#b65f4a" />
+    <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));</script>
 </head>
-<body>
-<div class="navbar"><div class="container">
-    <strong>Joinara Dashboard</strong>
-    <form method="POST" action="{{ route('logout') }}">
-        @csrf
-        <button type="submit" style="background:rgba(255,255,255,.2);border:none;color:white;padding:.4rem .8rem;border-radius:.5rem;cursor:pointer;">Logout</button>
-    </form>
-</div></div>
-<div class="container">
-    <h1>Halo, {{ auth()->user()->name }}</h1>
-    <div class="card">
-        <p>Shell PWA Joinara. PWA assets: <a href="/manifest.webmanifest">manifest</a>, <a href="/css/app.css">CSS</a>, <a href="/sw.js">service worker</a>.</p>
-        <p><a class="btn" href="{{ route('events.index') }}">Kelola event</a></p>
-    </div>
-    <p class="footer">Joinara MVP — tautan undangan ber-token &amp; QR check-in tersedia per event. RSVP, galeri, dan moderasi menyusul.</p>
-</div>
+<body class="app-shell">
+<header class="navbar"><div class="container nav-inner"><a class="brand" href="{{ route('dashboard') }}">JOINARA</a><span class="nav-context">Workspace</span><form method="POST" action="{{ route('logout') }}">@csrf <button class="btn-nav" type="submit">Keluar</button></form></div></header>
+<main class="container app-content">
+    <section class="dashboard-hero">
+        <div><p class="eyebrow">Ruang kerja undangan</p><h1>Halo, {{ auth()->user()->name }}.</h1><p class="lead">Siapkan satu ruang kecil untuk cerita besar kalian.</p><a class="btn" href="{{ route('events.index') }}">Kelola event</a></div>
+        <div class="sample-art"><img src="/images/invitation-sample.png" alt="Contoh artwork undangan Joinara"><div class="sample-caption"><strong>Contoh gaya</strong><span>Hangat · personal · siap dibagikan</span></div></div>
+    </section>
+    <section class="dashboard-grid"><div class="card card-feature"><p class="eyebrow">Mulai dari sini</p><h2>Buat undangan yang terasa seperti kalian.</h2><p>Pilih detail acara, bagikan tautan, lalu pantau RSVP tamu dalam satu dashboard.</p><a class="text-link" href="{{ route('events.create') }}">Buat event baru →</a></div><div class="card card-note"><span class="note-mark">✦</span><h2>Tip kecil</h2><p>Gunakan satu foto favorit sebagai pembuka. Tamu langsung tahu, ini undangan yang dibuat dengan hati.</p></div></section>
+    <p class="footer">Joinara · Undangan digital yang terasa personal.</p>
+</main>
 </body>
 </html>

@@ -14,6 +14,7 @@
 <header class="navbar"><div class="container nav-inner">
     <a class="brand" href="{{ route('dashboard') }}">JOINARA</a>
     <div class="nav-context">@yield('nav-title', 'Workspace')</div>
+    <a href="{{ route('templates.index') }}">Templates</a>
     @hasSection('navbar-right')<div>@yield('navbar-right')</div>@endif
 </div></header>
 <div class="container app-content">

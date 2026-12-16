@@ -7,6 +7,20 @@
         <option value="{{ $value }}" @selected(old('event_type', $event->event_type ?: 'wedding') === $value)>{{ $label }}</option>
     @endforeach
 </select>
+<label class="label">Template desain *</label>
+<select name="template_key" required>
+    @foreach(\App\Http\Controllers\EventController::TEMPLATES as $value => $template)
+        <option value="{{ $value }}" @selected(old('template_key', $event->template_key ?: 'sagara-minimal') === $value)>{{ $template['name'] }} — {{ $template['description'] }}</option>
+    @endforeach
+</select>
+<label class="label">Penyimpanan foto</label>
+<select name="storage_provider" required>
+    <option value="local" @selected(old('storage_provider', $event->storage_provider ?: 'local') === 'local')>Joinara (aman, default)</option>
+    <option value="google-drive" @selected(old('storage_provider', $event->storage_provider) === 'google-drive')>Google Drive (perlu koneksi)</option>
+</select>
+<p class="muted">Google Drive belum terhubung. Simpan lokal dulu, lalu hubungkan dari pengaturan event.</p>
+<label class="label">Nama folder Google Drive (opsional)</label>
+<input type="text" name="storage_folder" maxlength="255" value="{{ old('storage_folder', $event->storage_folder) }}" placeholder="Contoh: Acara 2027 / Gathering Tim" />
 <label class="label">Nama pasangan 1 <span class="muted">(opsional)</span></label>
 <input type="text" name="partner_1" maxlength="255" value="{{ old('partner_1', $event->partner_1) }}" />
 <label class="label">Nama pasangan 2</label>

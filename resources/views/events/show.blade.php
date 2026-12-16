@@ -11,12 +11,14 @@
         <h2>Tautan undangan</h2>
         <p class="token">{{ $invitationUrl }}</p>
         <p><a href="{{ $invitationUrl }}" target="_blank" rel="noopener">Buka halaman undangan</a>
-           · <a href="{{ route('events.edit', $event) }}">Ubah event</a></p>
+           · <a href="{{ route('events.edit', $event) }}">Ubah event</a>
+           · <a href="{{ route('guests.index', $event) }}">Tamu &amp; RSVP</a></p>
 
         <h2>QR check-in</h2>
         <p>Tampilkan/scan tautan ini untuk check-in tamu.</p>
         <div class="qr">{!! \App\Support\Qr::svg($checkinUrl) !!}</div>
         <p><small>Mengarah ke: <code>{{ $checkinUrl }}</code></small></p>
+        <p><a class="btn" href="{{ route('checkin.show', $event) }}">Buka halaman check-in operator</a></p>
     </div>
     <form method="POST" action="{{ route('events.destroy', $event) }}"
           onsubmit="return confirm('Hapus event ini? Semua data terkait ikut terhapus.');">

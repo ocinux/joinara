@@ -117,17 +117,31 @@ class GuestListController extends Controller
             foreach ($guests as $guest) {
                 $rsvp = $guest->rsvps->first();
                 fputcsv($out, [
-                    $guest->name,
-                    $guest->unique_code,
+                    $this->csvCell($guest->name),
+                    $this->csvCell($guest->unique_code),
                     self::STATUS_LABEL[$this->status($guest)],
                     $this->partySize($guest) ?? '',
-                    $rsvp?->message,
+                    $this->csvCell($rsvp?->message),
                     $rsvp?->updated_at?->toDateTimeString(),
                 ]);
             }
 
             fclose($out);
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
+     * CSV injection guard (OWASP): a cell starting with = + - @ (or tab/CR) can be evaluated
+     * as a formula by spreadsheet apps. Prefix with a single quote so the value stays readable
+     * as text. Display in the dashboard is untouched; only the export is neutralised.
+     */
+    private function csvCell(?string $value): string
+    {
+        $value = (string) $value;
+
+        return $value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)
+            ? "'".$value
+            : $value;
     }
 
     private function ownedEvent(Request $request, string $event): Event

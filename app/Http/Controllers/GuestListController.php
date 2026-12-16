@@ -7,6 +7,7 @@ use App\Models\Guest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -74,6 +75,31 @@ class GuestListController extends Controller
         $event->guests()->findOrFail($guest)->delete();
 
         return redirect()->route('guests.index', $event)->with('status', 'Tamu dihapus.');
+    }
+
+    /** Rename a guest and/or fix its personal code (issue #6: edit tamu manual). */
+    public function update(Request $request, string $event, string $guest): RedirectResponse
+    {
+        $event = $this->ownedEvent($request, $event);
+        $target = $event->guests()->findOrFail($guest);
+
+        $data = $request->validate([
+            'guest_name' => ['required', 'string', 'max:100'],
+            'invitation_code' => [
+                'required', 'string', 'regex:/^[A-Za-z0-9-]{6,32}$/',
+                Rule::unique('guests', 'unique_code')->ignore($target->id),
+            ],
+        ], [
+            'invitation_code.unique' => 'Kode sudah dipakai, gunakan kode lain.',
+            'invitation_code.regex' => 'Kode 6-32 karakter: huruf, angka, atau tanda hubung.',
+        ]);
+
+        $target->update([
+            'name' => trim($data['guest_name']),
+            'unique_code' => $data['invitation_code'],
+        ]);
+
+        return redirect()->route('guests.index', $event)->with('status', 'Tamu diperbarui.');
     }
 
     /** CSV mirrors the dashboard: every guest of this event, Indonesian status labels. */

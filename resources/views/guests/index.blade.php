@@ -94,7 +94,20 @@
                             <td data-label="Jumlah">{{ $partySize ?? '—' }}</td>
                             <td data-label="Aksi" class="row-actions">
                                 <button type="button" class="copy-link" data-url="{{ $link }}" aria-label="Salin link untuk {{ $guest->name }}">Salin link</button>
+                                <button type="button" class="js-edit" data-target="edit-{{ $guest->id }}" aria-label="Ubah tamu {{ $guest->name }}">Ubah</button>
                                 <button type="button" class="js-delete del-button" aria-label="Hapus tamu {{ $guest->name }}">Hapus</button>
+                                <dialog id="edit-{{ $guest->id }}" aria-labelledby="edit-title-{{ $guest->id }}">
+                                    <h2 id="edit-title-{{ $guest->id }}">Ubah tamu</h2>
+                                    <form method="POST" action="{{ route('guests.update', [$event, $guest]) }}">
+                                        @csrf @method('PATCH')
+                                        <label for="edit-name-{{ $guest->id }}">Nama tamu</label>
+                                        <input id="edit-name-{{ $guest->id }}" name="guest_name" type="text" maxlength="100" value="{{ $guest->name }}" required>
+                                        <label for="edit-code-{{ $guest->id }}">Kode undangan</label>
+                                        <input id="edit-code-{{ $guest->id }}" name="invitation_code" type="text" pattern="[A-Za-z0-9-]{6,32}" maxlength="32" value="{{ $guest->unique_code }}" required>
+                                        <button type="submit">Simpan Perubahan</button>
+                                        <button type="button" class="btn-outline js-cancel" autofocus>Batal</button>
+                                    </form>
+                                </dialog>
                                 <dialog id="confirm-delete-{{ $guest->id }}" aria-labelledby="del-title-{{ $guest->id }}">
                                     <h2 id="del-title-{{ $guest->id }}">Hapus tamu ini?</h2>
                                     <p>{{ $guest->name }} tidak bisa mengisi RSVP lagi. Tindakan ini tidak bisa dibatalkan.</p>
@@ -169,6 +182,12 @@
 
                 var cancel = event.target.closest('.js-cancel');
                 if (cancel) cancel.closest('dialog').close('cancel');
+
+                var editButton = event.target.closest('.js-edit');
+                if (editButton) {
+                    var editDialog = document.getElementById(editButton.dataset.target);
+                    if (editDialog && typeof editDialog.showModal === 'function') editDialog.showModal();
+                }
             });
         });
     </script>

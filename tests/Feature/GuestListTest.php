@@ -203,6 +203,48 @@ class GuestListTest extends TestCase
             ->assertSee('Kode unik per tamu. Dipakai di link undangan.');
     }
 
+    public function test_update_renames_guest_and_changes_code(): void
+    {
+        [$owner, $event] = $this->ownerWithEvent();
+        $guest = $this->guest($event, 'Budi', 'BUDI-FAM');
+
+        $this->actingAs($owner)
+            ->patch("/events/{$event->id}/guests/{$guest->id}", ['guest_name' => 'Budi Santoso', 'invitation_code' => 'BUDI-2026'])
+            ->assertRedirect("/events/{$event->id}/guests")
+            ->assertSessionHas('status', 'Tamu diperbarui.');
+
+        $this->assertDatabaseHas('guests', ['id' => $guest->id, 'name' => 'Budi Santoso', 'unique_code' => 'BUDI-2026']);
+    }
+
+    public function test_update_keeps_own_code_but_rejects_taken_code(): void
+    {
+        [$owner, $event] = $this->ownerWithEvent();
+        $guest = $this->guest($event, 'Budi', 'BUDI-FAM');
+        $this->guest($event, 'Rina', 'RINA-Q1X7');
+
+        // Saving without changing the code must not trip the unique rule.
+        $this->actingAs($owner)
+            ->patch("/events/{$event->id}/guests/{$guest->id}", ['guest_name' => 'Budi S.', 'invitation_code' => 'BUDI-FAM'])
+            ->assertRedirect("/events/{$event->id}/guests");
+
+        $this->actingAs($owner)
+            ->patch("/events/{$event->id}/guests/{$guest->id}", ['guest_name' => 'Budi S.', 'invitation_code' => 'RINA-Q1X7'])
+            ->assertSessionHasErrors(['invitation_code' => 'Kode sudah dipakai, gunakan kode lain.']);
+    }
+
+    public function test_update_is_owner_scoped(): void
+    {
+        [$ownerA, $eventA] = $this->ownerWithEvent();
+        [$ownerB, $eventB] = $this->ownerWithEvent();
+        $guestB = $this->guest($eventB, 'Tamu B', 'GUEST-B1');
+
+        $this->actingAs($ownerA)
+            ->patch("/events/{$eventA->id}/guests/{$guestB->id}", ['guest_name' => 'Nyusup', 'invitation_code' => 'NYUSUP-1'])
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('guests', ['id' => $guestB->id, 'name' => 'Tamu B']);
+    }
+
     public function test_empty_state_when_no_guests(): void
     {
         [$owner, $event] = $this->ownerWithEvent();

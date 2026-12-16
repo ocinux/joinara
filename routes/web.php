@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EventController;
+use App\Http\Controllers\GuestListController;
 use App\Http\Controllers\InvitationController;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +32,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     Route::resource('events', EventController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
+
+    // MVP-5: guest list + RSVP dashboard, scoped to the owning user's event.
+    Route::get('/events/{event}/guests', [GuestListController::class, 'index'])->name('guests.index');
+    Route::post('/events/{event}/guests', [GuestListController::class, 'store'])
+        ->middleware('throttle:30,1')->name('guests.store');
+    Route::delete('/events/{event}/guests/{guest}', [GuestListController::class, 'destroy'])->name('guests.destroy');
+    Route::get('/events/{event}/export.csv', [GuestListController::class, 'export'])->name('guests.export');
 });
 
 // Public — invitation pages reached via the unguessable token; invalid token -> 404.

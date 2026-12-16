@@ -11,7 +11,8 @@
         <h2>Tautan undangan</h2>
         <p class="token">{{ $invitationUrl }}</p>
         <p><a href="{{ $invitationUrl }}" target="_blank" rel="noopener">Buka halaman undangan</a>
-           · <a href="{{ route('events.edit', $event) }}">Ubah event</a></p>
+           · <a href="{{ route('events.edit', $event) }}">Ubah event</a>
+           · <a href="{{ route('guests.index', $event) }}">Tamu &amp; RSVP</a></p>
 
         <h2>QR check-in</h2>
         <p>Tampilkan/scan tautan ini untuk check-in tamu.</p>

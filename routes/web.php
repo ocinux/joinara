@@ -33,7 +33,8 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('events', EventController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
 });
 
-// Public — invitation pages reached via the unguessable token; invalid token -> 404
+// Public — invitation pages reached via the unguessable token; invalid token -> 404.
+// MVP-3 named limiters kept (invitation 120/m, checkin 60/m, rsvp 10/m, upload 20/m per IP).
 Route::get('/privasi', fn () => view('pages.privacy'))->name('privacy');
 
 Route::get('/u/{token}', [InvitationController::class, 'show'])

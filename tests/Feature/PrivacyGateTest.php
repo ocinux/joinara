@@ -45,12 +45,16 @@ class PrivacyGateTest extends TestCase
             'starts_at' => '2027-02-14T10:00',
         ]);
         $token = $event->invitation_token;
+        $guest = $event->guests()->create(['name' => 'Tamu Awal', 'unique_code' => 'RAHASIA-001']);
 
         $this->get('/u/'.$token)->assertOk();
+        // MVP-4 RSVP is personal-code based; the integration keeps MVP-3's no-PII logging.
         $this->post('/u/'.$token.'/rsvp', [
-            'name' => 'Tamu Rahasia',
-            'status' => 'attending',
-            'message' => 'Akan membawa keluarga',
+            'invitation_code' => $guest->unique_code,
+            'guest_name' => 'Tamu Rahasia',
+            'attendance' => 'hadir',
+            'party_size' => '1',
+            'notes' => 'Akan membawa keluarga',
         ])->assertRedirect();
 
         $logContent = (string) File::get($logPath);
@@ -62,6 +66,7 @@ class PrivacyGateTest extends TestCase
         // ...but the invitation token and guest PII are NOT printed.
         $this->assertStringNotContainsString($token, $logContent);
         $this->assertStringNotContainsString('Tamu Rahasia', $logContent);
+        $this->assertStringNotContainsString('RAHASIA-001', $logContent);
         $this->assertStringNotContainsString('Akan membawa keluarga', $logContent);
         $this->assertStringNotContainsString('Pernikahan Rahasia', $logContent);
     }

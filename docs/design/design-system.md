@@ -1,5 +1,7 @@
 # Design System — Joinara
 
+Template catalog and Google Drive direction: see `event-template-catalog.md`, `google-drive-storage-direction.md`, and `template-storage-handoff.md`.
+
 Kepribadian: **undangan pernikahan Indonesia yang hangat, intim, dan tenang** — bukan tech-startup generik. Warna earthy, tipografi serif humanist, ruang napas lega, tanpa efek berlebihan.
 
 ## Prinsip

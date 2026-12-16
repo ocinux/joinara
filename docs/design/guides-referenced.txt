@@ -1,5 +1,11 @@
 # Modern Web Guidance — Referenced Guides
 
+## Template and storage direction audit
+
+Queries run: `accessible template selection settings`, `file upload storage privacy`.
+
+Applied points: use native/semantic form controls for template choice, visible labels and validation; keep owner settings authenticated and minimize third-party storage scope; do not expose credentials or public media links; preserve clear failure and recovery states.
+
 ## Queries run (modern-web-guidance search)
 
 1. "form validation errors"

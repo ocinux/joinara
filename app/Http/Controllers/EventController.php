@@ -12,6 +12,7 @@ class EventController extends Controller
 {
     private const RULES = [
         'name' => ['required', 'string', 'max:255'],
+        'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
         'starts_at' => ['required', 'date'],
         'location' => ['nullable', 'string', 'max:255'],
         'partner_1' => ['nullable', 'string', 'max:255'],
@@ -33,7 +34,8 @@ class EventController extends Controller
     public function store(Request $request): RedirectResponse
     {
         // ponytail: inline validation; extract a FormRequest only if rules get shared.
-        $event = $request->user()->events()->create($request->validate(self::RULES));
+        $payload = $request->merge(['event_type' => $request->input('event_type', 'wedding')])->validate(self::RULES);
+        $event = $request->user()->events()->create($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event dibuat.');
     }
@@ -57,7 +59,8 @@ class EventController extends Controller
     public function update(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
-        $event->update($request->validate(self::RULES));
+        $payload = $request->merge(['event_type' => $request->input('event_type', $event->event_type ?: 'wedding')])->validate(self::RULES);
+        $event->update($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event diperbarui.');
     }

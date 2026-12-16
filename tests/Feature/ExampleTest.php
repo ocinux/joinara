@@ -20,7 +20,7 @@ class ExampleTest extends TestCase
     public function test_guest_root_serves_business_landing_page(): void
     {
         $this->get('/')->assertOk()
-            ->assertSee('Hari besar layak punya')
+            ->assertSee('Setiap event layak punya')
             ->assertSee('Buat undangan')
             ->assertSee('Masuk dashboard');
     }

@@ -38,6 +38,11 @@ class Event extends Model
         return $this->hasMany(Media::class);
     }
 
+    public function checkIns()
+    {
+        return $this->hasMany(CheckIn::class);
+    }
+
     /**
      * Unguessable, non-sequential random token (62^32 combinations).
      * Retries on the (astronomically unlikely) unique-index collision.

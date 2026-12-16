@@ -7,18 +7,19 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon-192.png" />
     <link rel="stylesheet" href="/css/app.css" />
-    <meta name="theme-color" content="#2563eb" />
+    <meta name="theme-color" content="#b65f4a" />
     @stack('head')
 </head>
-<body>
-<div class="navbar"><div class="container">
-    <strong>@yield('nav-title', 'Joinara')</strong>
+<body class="app-shell">
+<header class="navbar"><div class="container nav-inner">
+    <a class="brand" href="{{ route('dashboard') }}">JOINARA</a>
+    <div class="nav-context">@yield('nav-title', 'Workspace')</div>
     @hasSection('navbar-right')<div>@yield('navbar-right')</div>@endif
-</div></div>
-<div class="container">
+</div></header>
+<div class="container app-content">
     @if (session('status'))<p class="status">{{ session('status') }}</p>@endif
     @yield('content')
-    <p class="footer">Joinara MVP — undangan digital wedding-first.</p>
+    <p class="footer">Joinara · Undangan digital yang terasa personal.</p>
 </div>
 </body>
 </html>

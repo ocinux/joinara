@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CheckInController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EventController;
+use App\Http\Controllers\EventMediaController;
 use App\Http\Controllers\GuestListController;
 use App\Http\Controllers\InvitationController;
 use Illuminate\Support\Facades\Route;
@@ -50,6 +51,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/events/{event}/checkin', [CheckInController::class, 'store'])
         ->middleware('throttle:120,1')->name('checkin.store');
     Route::get('/events/{event}/checkin/status', [CheckInController::class, 'status'])->name('checkin.status');
+
+    // Owner photo management (existing event media), scoped to the owning user's event.
+    Route::get('/events/{event}/media', [EventMediaController::class, 'index'])->name('media.index');
+    Route::get('/events/{event}/media/{media}', [EventMediaController::class, 'show'])->name('media.show');
+    Route::patch('/events/{event}/media/{media}/approve', [EventMediaController::class, 'approve'])->name('media.approve');
+    Route::patch('/events/{event}/media/{media}/reject', [EventMediaController::class, 'reject'])->name('media.reject');
+    Route::delete('/events/{event}/media/{media}', [EventMediaController::class, 'destroy'])->name('media.destroy');
 });
 
 // Public — invitation pages reached via the unguessable token; invalid token -> 404.

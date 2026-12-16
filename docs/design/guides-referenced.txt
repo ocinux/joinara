@@ -1,0 +1,75 @@
+# Modern Web Guidance — Referenced Guides
+
+## Queries run (modern-web-guidance search)
+
+### MVP-4 (t_b0c562ed) — sebelumnya
+1. "form validation errors"
+2. "responsive mobile layout"
+3. "typography font loading"
+4. "accessible form inputs labels"
+5. "css animation reduced motion"
+6. "loading skeleton states"
+7. "dialog modal confirmation"
+
+### MVP-8 (t_8ab8d768) — galeri privat + moderasi
+1. "image gallery lazy load"
+2. "content-visibility"
+3. "skeleton loading"
+4. "image alt text accessibility"
+5. "image gallery responsive grid"
+
+## IDs retrieved + key applicable points
+
+### MVP-8 (this spec, t_8ab8d768)
+
+#### optimize-image-priority
+- `loading="lazy"` cukup untuk image below-the-fold; **JANGAN** tambah `fetchpriority="low"` di atasnya (guide: "Do not use fetchpriority=low on standard below-the-fold images that are already using loading=lazy").
+- `fetchpriority="high"` maksimal 1–2 gambar kritis; **JANGAN** dikombinasikan dengan `loading="lazy"`.
+- Hilangkan `fetchpriority="auto"` — cukup omit attribute.
+
+#### defer-rendering-heavy-content (content-visibility)
+- `content-visibility: auto` untuk konten below-the-fold (grid item); HANYA di bawah fold, bukan di atasnya (menunda LCP).
+- **WAJIB** pasangkan dengan `contain-intrinsic-size` — tanpa itu elemen collapse ke 0px saat off-screen → scrollbar jump / layout shift.
+- `contain-intrinsic-size: auto <length>` — browser "mengingat" ukuran asli setelah render pertama.
+- Aksesibilitas: off-screen nodes dengan `content-visibility: auto` bisa keluar dari accessibility tree di sebagian konfigurasi AT — verifikasi keyboard nav.
+- Baseline 2025-09-15; fallback: property diabaikan, render normal (tanpa gain performa, tanpa break).
+
+#### spinner
+- Native `<progress>` tanpa `value` = indeterminate; semantic loading untuk screen reader.
+- `prefers-reduced-motion`: perlambat animasi (bukan stop), drop dash animation.
+- Untuk gallery skeleton: gunakan `<progress aria-label="Memuat galeri">` visually-hidden + skeleton placeholder visual; jangan live-region "Loading…" (noise).
+
+#### accessibility
+- Semua `<img>` wajib `alt`; dekoratif `alt=""`; hindari "Image of..." / "Picture of..." prefix.
+- `content-visibility` bisa exclude node dari accessibility tree sampai fokus dipindah — uji navigasi keyboard linear melintasi boundary.
+- Live region urgency: `polite` untuk toast sukses; `assertive`/`role="alert"` hanya error kritis. Jangan gunakan live region untuk "Loading…" (noise) — pakai `<progress>`.
+- Fokus pindah ke dialog (`<dialog>` native `showModal()`); `Esc` close; fokus kembali ke trigger.
+- Target size ≥ 24×24 minimum (AA); bump di coarse pointer.
+- Native `<dialog>` + `showModal()`: browser set konten luar `inert` otomatis; jangan implement focus trap manual.
+
+### MVP-4 (t_b0c562ed) — sebelumnya (tetap berlaku untuk design system)
+
+#### forms
+- Label stacked di atas input; `aria-invalid` + `aria-describedby`; validasi `blur`/`submit`, bukan keystroke; `type="text" inputmode="numeric"` bukan `type="number"` untuk angka pendek.
+
+#### responsive-design
+- `dvh`/`dvw` bukan `vh`/`vw`; `aspect-ratio` reserved untuk media (CLS); `clamp()` responsive typography (min/max ≤ 2.5×).
+
+#### typography
+- `line-height` unitless; paragraf ~60ch; `overflow-wrap: break-word`.
+
+#### motion
+- Compositor-only (`opacity`, `transform`); `prefers-reduced-motion: no-preference` opt-in, bukan override global; non-spatial (warna) transition tetap aktif.
+
+### MVP-6/7/8 audit (this handoff)
+
+Queries run: "responsive mobile layout", "file upload progress", "dialog modal confirmation", "accessible media gallery".
+
+- `responsive-design` + `form-factor-adaptation`: use `dvh`/`dvw`, `aspect-ratio`, `clamp()`, and 44×44 touch targets; keep content inside 320px.
+- `progress`: use native `<progress>` for determinate/indeterminate upload states and visible labels.
+- `dialog`: use native `<dialog>`; focus enters on open, `Esc` closes, focus returns to trigger.
+- `accessibility` + `lazy-load-video-and-audio`: keyboard parity, meaningful alt text, `preload="none"` for gallery video.
+
+## Skill usage note
+
+Skill `modern-web-guidance` (v 2026_11_16-268fb9ea) invoked sebelum menulis spesifikasi UI (mandat SOUL.md). Semua poin di atas cross-checked ke design decision di `mvp-8-gallery-spec.md`.

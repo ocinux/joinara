@@ -18,7 +18,7 @@
 </head>
 <body>
 <div class="wrap">
-    <header><a class="brand" href="{{ url('/') }}">JOINARA</a><nav class="nav"><a href="#contoh">Contoh</a><a href="#fitur">Fitur event</a><a class="button" href="{{ route('login') }}">Masuk dashboard</a></nav></header>
+    <header><a class="brand" href="{{ url('/') }}">JOINARA</a><nav class="nav"><a href="#contoh">Template</a><a href="#fitur">Fitur event</a><a href="{{ route('templates.index') }}">Lihat semua template</a><a class="button" href="{{ route('login') }}">Masuk dashboard</a></nav></header>
     <main id="landing-main">
         <section class="hero" style="border:0">
             <div><div class="eyebrow">Ruang cerita untuk setiap event</div><h1>Setiap event layak punya <em>ruang</em> sendiri.</h1><p class="lead">Joinara membantu menyusun undangan, RSVP, dan foto tamu untuk pernikahan, ulang tahun, komunitas, konser, atau acara kantor.</p><div class="actions"><a class="button" href="{{ route('login') }}">Buat undangan</a><a class="button alt" href="#contoh">Lihat contoh</a></div></div>

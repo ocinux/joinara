@@ -36,6 +36,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
+    Route::get('/templates', fn () => view('templates.index'))->name('templates.index');
+    Route::get('/events/{event}/storage', [EventController::class, 'storage'])->name('events.storage');
+    Route::patch('/events/{event}/storage', [EventController::class, 'updateStorage'])->name('events.storage.update');
     Route::resource('events', EventController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);
 
     // MVP-5: guest list + RSVP dashboard, scoped to the owning user's event.

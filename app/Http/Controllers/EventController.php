@@ -10,9 +10,21 @@ use Illuminate\View\View;
 
 class EventController extends Controller
 {
+    public const TEMPLATES = [
+        'sagara-minimal' => ['name' => 'Sagara Minimal', 'description' => 'Rapi, hangat, cocok untuk wedding dan acara kecil.'],
+        'melati-nusantara' => ['name' => 'Melati Nusantara', 'description' => 'Motif lokal modern untuk perayaan keluarga dan budaya.'],
+        'senja-ceria' => ['name' => 'Senja Ceria', 'description' => 'Warna ringan untuk ulang tahun dan reuni.'],
+        'ruang-bersama' => ['name' => 'Ruang Bersama', 'description' => 'Jelas dan profesional untuk komunitas atau kantor.'],
+        'gema-panggung' => ['name' => 'Gema Panggung', 'description' => 'Berani dan kontras untuk konser serta pertunjukan.'],
+        'arsip-acara' => ['name' => 'Arsip Acara', 'description' => 'Tenang untuk seminar, workshop, dan dokumentasi.'],
+    ];
+
     private const RULES = [
         'name' => ['required', 'string', 'max:255'],
         'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
+        'template_key' => ['required', 'string', 'in:sagara-minimal,melati-nusantara,senja-ceria,ruang-bersama,gema-panggung,arsip-acara'],
+        'storage_provider' => ['required', 'string', 'in:local,google-drive'],
+        'storage_folder' => ['nullable', 'string', 'max:255'],
         'starts_at' => ['required', 'date'],
         'location' => ['nullable', 'string', 'max:255'],
         'partner_1' => ['nullable', 'string', 'max:255'],
@@ -34,7 +46,11 @@ class EventController extends Controller
     public function store(Request $request): RedirectResponse
     {
         // ponytail: inline validation; extract a FormRequest only if rules get shared.
-        $payload = $request->merge(['event_type' => $request->input('event_type', 'wedding')])->validate(self::RULES);
+        $payload = $request->merge([
+            'event_type' => $request->input('event_type', 'wedding'),
+            'template_key' => $request->input('template_key', 'sagara-minimal'),
+            'storage_provider' => $request->input('storage_provider', 'local'),
+        ])->validate(self::RULES);
         $event = $request->user()->events()->create($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event dibuat.');
@@ -59,10 +75,30 @@ class EventController extends Controller
     public function update(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
-        $payload = $request->merge(['event_type' => $request->input('event_type', $event->event_type ?: 'wedding')])->validate(self::RULES);
+        $payload = $request->merge([
+            'event_type' => $request->input('event_type', $event->event_type ?: 'wedding'),
+            'template_key' => $request->input('template_key', $event->template_key ?: 'sagara-minimal'),
+            'storage_provider' => $request->input('storage_provider', $event->storage_provider ?: 'local'),
+        ])->validate(self::RULES);
         $event->update($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event diperbarui.');
+    }
+
+    public function storage(Request $request, string $event): View
+    {
+        return view('events.storage', ['event' => $request->user()->events()->findOrFail($event)]);
+    }
+
+    public function updateStorage(Request $request, string $event): RedirectResponse
+    {
+        $event = $request->user()->events()->findOrFail($event);
+        $event->update($request->validate([
+            'storage_provider' => ['required', 'in:local,google-drive'],
+            'storage_folder' => ['nullable', 'string', 'max:255'],
+        ]));
+
+        return redirect()->route('events.storage', $event)->with('status', 'Pengaturan penyimpanan disimpan.');
     }
 
     public function destroy(Request $request, string $event): RedirectResponse

@@ -19,6 +19,10 @@
         <div class="qr">{!! \App\Support\Qr::svg($checkinUrl) !!}</div>
         <p><small>Mengarah ke: <code>{{ $checkinUrl }}</code></small></p>
         <p><a class="btn" href="{{ route('checkin.show', $event) }}">Buka halaman check-in operator</a></p>
+
+        <h2>Foto event</h2>
+        <p>Foto kiriman tamu menunggu persetujuan Anda.</p>
+        <p><a class="btn" href="{{ route('media.index', $event) }}">Kelola foto event</a></p>
     </div>
     <form method="POST" action="{{ route('events.destroy', $event) }}"
           onsubmit="return confirm('Hapus event ini? Semua data terkait ikut terhapus.');">

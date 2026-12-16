@@ -2,9 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\Models\Event;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
@@ -81,7 +81,7 @@ class PrivacyGateTest extends TestCase
         $token = $event->invitation_token;
 
         $this->post('/u/'.$token.'/photos', [
-            'photo' => \Illuminate\Http\UploadedFile::fake()->image('foto-pengantin.jpg'),
+            'photo' => UploadedFile::fake()->image('foto-pengantin.jpg'),
         ])->assertRedirect();
 
         $logContent = (string) File::get($logPath);

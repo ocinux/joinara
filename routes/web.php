@@ -12,6 +12,7 @@ Route::get('/', fn () => auth()->check() ? redirect('/dashboard') : view('welcom
 
 // Static PWA assets: routes keep them reachable even without a web-server static handler
 // (php artisan serve and Apache/Nginx serve public/ directly; routes cover tests + odd hosts).
+
 Route::get('/manifest.webmanifest', fn () =>
     response(file_get_contents(public_path('manifest.webmanifest')), 200, ['Content-Type' => 'application/manifest+json']));
 Route::get('/sw.js', fn () =>
@@ -41,6 +42,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/events/{event}/guests', [GuestListController::class, 'store'])
         ->middleware('throttle:30,1')->name('guests.store');
     Route::delete('/events/{event}/guests/{guest}', [GuestListController::class, 'destroy'])->name('guests.destroy');
+    Route::patch('/events/{event}/guests/{guest}', [GuestListController::class, 'update'])->name('guests.update');
     Route::get('/events/{event}/export.csv', [GuestListController::class, 'export'])->name('guests.export');
 
     // MVP-6: owner/operator QR check-in, scoped to the owning user's event.

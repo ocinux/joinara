@@ -86,6 +86,19 @@ class InvitationTokenTest extends TestCase
         $response->assertSee(htmlspecialchars($checkinUrl), false);
     }
 
+    public function test_public_invitation_uses_selected_template_and_general_event_copy(): void
+    {
+        $event = $this->eventOf(User::factory()->create());
+        $event->update(['event_type' => 'concert', 'template_key' => 'gema']);
+
+        $this->get("/u/{$event->invitation_token}")
+            ->assertOk()
+            ->assertSee('invite-template-gema', false)
+            ->assertSee('Undangan Konser')
+            ->assertSee('Acara dimulai')
+            ->assertDontSee('Akad &amp; Resepsi');
+    }
+
     public function test_checkin_page_renders_for_valid_token(): void
     {
         $event = $this->eventOf(User::factory()->create());

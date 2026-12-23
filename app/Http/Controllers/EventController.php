@@ -10,9 +10,32 @@ use Illuminate\View\View;
 
 class EventController extends Controller
 {
+    public const TEMPLATES = [
+        'sagara' => ['name' => 'Sagara Minimal', 'description' => 'Rapi dan hangat untuk wedding, ulang tahun, dan komunitas.', 'types' => ['wedding', 'birthday', 'community', 'other']],
+        'melati' => ['name' => 'Melati Nusantara', 'description' => 'Nuansa budaya lembut untuk perayaan dan komunitas.', 'types' => ['wedding', 'community']],
+        'senja' => ['name' => 'Senja Ceria', 'description' => 'Warna ringan untuk ulang tahun dan reuni.', 'types' => ['birthday', 'community']],
+        'ruang' => ['name' => 'Ruang Bersama', 'description' => 'Jelas dan profesional untuk komunitas atau kantor.', 'types' => ['corporate', 'community']],
+        'gema' => ['name' => 'Gema Panggung', 'description' => 'Berani dan kontras untuk konser serta pertunjukan.', 'types' => ['concert']],
+        'arsip' => ['name' => 'Arsip Acara', 'description' => 'Tenang untuk seminar dan dokumentasi.', 'types' => ['other', 'corporate', 'community']],
+    ];
+
+    private static function defaultTemplate(string $eventType): string
+    {
+        foreach (self::TEMPLATES as $key => $template) {
+            if (in_array($eventType, $template['types'], true)) {
+                return $key;
+            }
+        }
+
+        return 'sagara';
+    }
+
     private const RULES = [
         'name' => ['required', 'string', 'max:255'],
         'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
+        'template_key' => ['nullable', 'string', 'in:sagara,melati,senja,ruang,gema,arsip'],
+        'storage_provider' => ['required', 'string', 'in:local'],
+        'storage_folder' => ['nullable', 'string', 'max:255'],
         'starts_at' => ['required', 'date'],
         'location' => ['nullable', 'string', 'max:255'],
         'partner_1' => ['nullable', 'string', 'max:255'],
@@ -26,15 +49,32 @@ class EventController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('events.create', ['event' => new Event()]);
+        $event = new Event();
+        if (array_key_exists($request->query('template_key'), self::TEMPLATES)) {
+            $event->template_key = $request->query('template_key');
+            $event->event_type = $request->query('event_type', self::TEMPLATES[$event->template_key]['types'][0]);
+        }
+
+        return view('events.create', ['event' => $event]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         // ponytail: inline validation; extract a FormRequest only if rules get shared.
-        $payload = $request->merge(['event_type' => $request->input('event_type', 'wedding')])->validate(self::RULES);
+        $payload = $request->merge([
+            'event_type' => $request->input('event_type', 'wedding'),
+            'template_key' => $request->input('template_key', 'sagara'),
+            'storage_provider' => $request->input('storage_provider', 'local'),
+        ])->validate(self::RULES);
+        $payload['template_key'] ??= 'sagara';
+        $payload['storage_provider'] ??= 'local';
+        if (! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'template_key' => 'Template tidak tersedia untuk jenis event ini.',
+            ]);
+        }
         $event = $request->user()->events()->create($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event dibuat.');
@@ -59,10 +99,42 @@ class EventController extends Controller
     public function update(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
-        $payload = $request->merge(['event_type' => $request->input('event_type', $event->event_type ?: 'wedding')])->validate(self::RULES);
+        $templateProvided = $request->filled('template_key');
+        $payload = $request->merge([
+            'event_type' => $request->input('event_type', $event->event_type ?: 'wedding'),
+            'template_key' => $request->input('template_key', $event->template_key ?: self::defaultTemplate($request->input('event_type', $event->event_type ?: 'wedding'))),
+            'storage_provider' => $request->input('storage_provider', $event->storage_provider ?: 'local'),
+        ])->validate(self::RULES);
+        $payload['template_key'] ??= self::defaultTemplate($payload['event_type']);
+        $payload['storage_provider'] ??= 'local';
+        if (! $templateProvided && ! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            $payload['template_key'] = self::defaultTemplate($payload['event_type']);
+        }
+        if (! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'template_key' => 'Template tidak tersedia untuk jenis event ini.',
+            ]);
+        }
         $event->update($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event diperbarui.');
+    }
+
+    public function storage(Request $request, string $event): View
+    {
+        return view('events.storage', ['event' => $request->user()->events()->findOrFail($event)]);
+    }
+
+    public function updateStorage(Request $request, string $event): RedirectResponse
+    {
+        $event = $request->user()->events()->findOrFail($event);
+        $data = $request->validate([
+            'storage_provider' => ['nullable', 'in:local'],
+            'storage_folder' => ['nullable', 'string', 'max:255'],
+        ]);
+        $event->update($data);
+
+        return redirect()->route('events.storage', $event)->with('status', 'Pengaturan penyimpanan disimpan.');
     }
 
     public function destroy(Request $request, string $event): RedirectResponse

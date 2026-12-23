@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="/css/app.css" />
     @stack('head')
 </head>
-<body class="invitation-page">
+<body class="invitation-page @yield('template-class', 'invite-template-sagara')">
     <main class="invite" id="main">
         @yield('content')
     </main>

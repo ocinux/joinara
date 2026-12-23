@@ -17,11 +17,24 @@ class ExampleTest extends TestCase
         $response->assertRedirect('/dashboard');
     }
 
+    public function test_template_catalog_shows_event_compatibility_per_template(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/templates')
+            ->assertOk()
+            ->assertSee('Cocok untuk:')
+            ->assertSee('Konser')
+            ->assertSee('Pernikahan')
+            ->assertSee('Lainnya')
+            ->assertDontSee('Semua template bisa dipakai');
+    }
+
     public function test_guest_root_serves_business_landing_page(): void
     {
         $this->get('/')->assertOk()
-            ->assertSee('Setiap event layak punya')
-            ->assertSee('Buat undangan')
-            ->assertSee('Masuk dashboard');
+            ->assertSee('Satu ruang untuk cerita di')
+            ->assertSee('Buat ruang event')
+            ->assertSee('Jenis event')
+            ->assertSee('Foto tamu')
+            ->assertDontSee('Undangan digital pernikahan');
     }
 }

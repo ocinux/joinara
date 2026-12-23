@@ -7,7 +7,7 @@ use Illuminate\Support\Str;
 
 class Event extends Model
 {
-    protected $fillable = ['owner_id', 'name', 'event_type', 'starts_at', 'location', 'partner_1', 'partner_2'];
+    protected $fillable = ['owner_id', 'name', 'event_type', 'template_key', 'storage_provider', 'storage_folder', 'starts_at', 'location', 'partner_1', 'partner_2'];
 
     protected function casts(): array
     {

@@ -6,7 +6,7 @@
     <div class="card">
         <p><strong>Jenis:</strong> {{ ['wedding' => 'Pernikahan', 'birthday' => 'Ulang tahun', 'corporate' => 'Korporat', 'community' => 'Komunitas', 'concert' => 'Konser', 'other' => 'Lainnya'][$event->event_type] ?? 'Event' }}</p>
         <p><strong>Template:</strong> {{ \App\Http\Controllers\EventController::TEMPLATES[$event->template_key]['name'] ?? 'Sagara Minimal' }}</p>
-        <p><strong>Penyimpanan:</strong> {{ $event->storage_provider === 'google-drive' ? 'Google Drive (menunggu koneksi)' : 'Joinara private storage' }}</p>
+        <p><strong>Penyimpanan:</strong> {{ $event->storage_provider === 'google-drive' ? 'Google Drive' : 'Joinara private storage' }}</p>
         <p><strong>Pasangan / penyelenggara:</strong> {{ $event->partner_1 ?? '—' }} {{ $event->partner_2 ? ' & '.$event->partner_2 : '' }}</p>
         <p><strong>Tanggal:</strong> {{ $event->starts_at->format('d M Y H:i') }}</p>
         <p><strong>Lokasi:</strong> {{ $event->location ?? '—' }}</p>

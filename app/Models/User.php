@@ -29,6 +29,11 @@ class User extends Authenticatable
         return $this->hasMany(Event::class, 'owner_id');
     }
 
+    public function storageConnection()
+    {
+        return $this->hasOne(StorageConnection::class, 'owner_id');
+    }
+
     /**
      * The attributes that should be hidden for serialization.
      *

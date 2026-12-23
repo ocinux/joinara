@@ -5,6 +5,7 @@ use App\Http\Controllers\CheckInController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EventController;
 use App\Http\Controllers\EventMediaController;
+use App\Http\Controllers\GoogleDriveController;
 use App\Http\Controllers\GuestListController;
 use App\Http\Controllers\InvitationController;
 use Illuminate\Support\Facades\Route;
@@ -37,6 +38,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
     Route::get('/templates', fn () => view('templates.index'))->name('templates.index');
+
+    Route::get('/auth/google', [GoogleDriveController::class, 'redirect'])->name('google.drive.redirect');
+    Route::get('/auth/google/callback', [GoogleDriveController::class, 'callback'])->name('google.drive.callback');
+    Route::post('/auth/google/disconnect', [GoogleDriveController::class, 'disconnect'])->name('google.drive.disconnect');
     Route::get('/events/{event}/storage', [EventController::class, 'storage'])->name('events.storage');
     Route::patch('/events/{event}/storage', [EventController::class, 'updateStorage'])->name('events.storage.update');
     Route::resource('events', EventController::class)->only(['index', 'create', 'store', 'show', 'edit', 'update', 'destroy']);

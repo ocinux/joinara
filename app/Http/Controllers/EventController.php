@@ -34,7 +34,7 @@ class EventController extends Controller
         'name' => ['required', 'string', 'max:255'],
         'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
         'template_key' => ['nullable', 'string', 'in:sagara,melati,senja,ruang,gema,arsip'],
-        'storage_provider' => ['required', 'string', 'in:local'],
+        'storage_provider' => ['required', 'string', 'in:local,google-drive'],
         'storage_folder' => ['nullable', 'string', 'max:255'],
         'starts_at' => ['required', 'date'],
         'location' => ['nullable', 'string', 'max:255'],
@@ -75,6 +75,7 @@ class EventController extends Controller
                 'template_key' => 'Template tidak tersedia untuk jenis event ini.',
             ]);
         }
+        $this->ensureDriveConnected($request, $payload['storage_provider']);
         $event = $request->user()->events()->create($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event dibuat.');
@@ -115,6 +116,7 @@ class EventController extends Controller
                 'template_key' => 'Template tidak tersedia untuk jenis event ini.',
             ]);
         }
+        $this->ensureDriveConnected($request, $payload['storage_provider']);
         $event->update($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event diperbarui.');
@@ -122,19 +124,33 @@ class EventController extends Controller
 
     public function storage(Request $request, string $event): View
     {
-        return view('events.storage', ['event' => $request->user()->events()->findOrFail($event)]);
+        return view('events.storage', [
+            'event' => $request->user()->events()->findOrFail($event),
+            'connection' => $request->user()->storageConnection()->first(),
+            'driveConfigured' => app(\App\Services\GoogleDriveService::class)->configured(),
+        ]);
     }
 
     public function updateStorage(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
         $data = $request->validate([
-            'storage_provider' => ['nullable', 'in:local'],
+            'storage_provider' => ['required', 'in:local,google-drive'],
             'storage_folder' => ['nullable', 'string', 'max:255'],
         ]);
+        $this->ensureDriveConnected($request, $data['storage_provider']);
         $event->update($data);
 
         return redirect()->route('events.storage', $event)->with('status', 'Pengaturan penyimpanan disimpan.');
+    }
+
+    private function ensureDriveConnected(Request $request, string $provider): void
+    {
+        if ($provider === 'google-drive' && $request->user()->storageConnection()->first()?->status !== 'connected') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'storage_provider' => 'Hubungkan Google Drive terlebih dahulu sebelum memilihnya.',
+            ]);
+        }
     }
 
     public function destroy(Request $request, string $event): RedirectResponse

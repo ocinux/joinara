@@ -1,0 +1,201 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Event;
+use App\Models\StorageConnection;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
+
+class GoogleDriveService
+{
+    public const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+    public const SCOPES = 'openid email '.self::DRIVE_SCOPE;
+
+    private const AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+
+    private const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+    private const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+
+    private const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
+
+    private const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+
+    public function configured(): bool
+    {
+        return filled(config('services.google_drive.client_id'))
+            && filled(config('services.google_drive.client_secret'))
+            && filled(config('services.google_drive.redirect_uri'))
+            && filled(config('services.google_drive.folder_id'));
+    }
+
+    public function authorizationUrl(string $state, string $verifier): string
+    {
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+
+        return self::AUTHORIZE_URL.'?'.http_build_query([
+            'client_id' => config('services.google_drive.client_id'),
+            'redirect_uri' => config('services.google_drive.redirect_uri'),
+            'response_type' => 'code',
+            'scope' => self::SCOPES,
+            'access_type' => 'offline',
+            'prompt' => 'consent',
+            'include_granted_scopes' => 'true',
+            'state' => $state,
+            'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256',
+        ], '', '&', PHP_QUERY_RFC3986);
+    }
+
+    /** @return array<string, mixed> */
+    public function exchangeCode(string $code, string $verifier): array
+    {
+        try {
+            $response = Http::asForm()->acceptJson()->timeout(15)->post(self::TOKEN_URL, [
+                'code' => $code,
+                'client_id' => config('services.google_drive.client_id'),
+                'client_secret' => config('services.google_drive.client_secret'),
+                'redirect_uri' => config('services.google_drive.redirect_uri'),
+                'grant_type' => 'authorization_code',
+                'code_verifier' => $verifier,
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('google_drive.token_exchange_failed', ['reason' => 'network']);
+            throw new GoogleDriveException('Google Drive tidak dapat dihubungi. Coba lagi.', 0, $e);
+        }
+
+        if ($response->failed() || ! is_string($response->json('access_token')) || $response->json('access_token') === '') {
+            Log::warning('google_drive.token_exchange_failed', ['status' => $response->status()]);
+            throw new GoogleDriveException('Google menolak otorisasi. Coba hubungkan ulang.');
+        }
+
+        return $response->json();
+    }
+
+    public function accountEmail(string $accessToken): ?string
+    {
+        try {
+            $response = Http::withToken($accessToken)->acceptJson()->timeout(10)->get(self::USERINFO_URL);
+            $email = $response->json('email');
+
+            return $response->successful() && is_string($email) && $email !== '' ? $email : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    public function upload(Event $event, StorageConnection $connection, string $localPath, string $filename, string $mime, string $uploadKey): string
+    {
+        $accessToken = $this->accessToken($connection);
+        $contents = Storage::disk('local')->get($localPath);
+        if ($contents === null) {
+            throw new GoogleDriveException('File lokal untuk Google Drive tidak ditemukan.');
+        }
+
+        $folderId = $connection->folder_id ?: config('services.google_drive.folder_id');
+        $boundary = 'joinara'.bin2hex(random_bytes(12));
+        $metadata = json_encode([
+            'name' => $filename,
+            'mimeType' => $mime,
+            'parents' => [$folderId],
+            'appProperties' => [
+                'joinara_event_id' => (string) $event->id,
+                'joinara_upload_key' => $uploadKey,
+            ],
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+
+        $body = "--{$boundary}\r\n"
+            ."Content-Type: application/json; charset=UTF-8\r\n\r\n"
+            .$metadata."\r\n"
+            ."--{$boundary}\r\n"
+            ."Content-Type: {$mime}\r\n\r\n"
+            .$contents."\r\n"
+            ."--{$boundary}--\r\n";
+
+        try {
+            $response = Http::withToken($accessToken)
+                ->acceptJson()
+                ->timeout(45)
+                ->withBody($body, 'multipart/related; boundary='.$boundary)
+                ->post(self::UPLOAD_URL.'?uploadType=multipart&fields=id,name,parents');
+        } catch (Throwable $e) {
+            Log::warning('google_drive.upload_failed', ['event_id' => $event->id, 'reason' => 'network']);
+            throw new GoogleDriveException('Google Drive tidak dapat dihubungi.', 0, $e);
+        }
+
+        $fileId = $response->json('id');
+        if ($response->failed() || ! is_string($fileId) || $fileId === '') {
+            Log::warning('google_drive.upload_failed', ['event_id' => $event->id, 'status' => $response->status()]);
+            throw new GoogleDriveException('Google Drive gagal menyimpan file.');
+        }
+
+        return $fileId;
+    }
+
+    public function revoke(StorageConnection $connection): void
+    {
+        try {
+            $refreshToken = $connection->refresh_token;
+            if ($refreshToken) {
+                Http::asForm()->timeout(10)->post(self::REVOKE_URL, ['token' => $refreshToken]);
+            }
+        } catch (Throwable) {
+            Log::warning('google_drive.revoke_failed', ['owner_id' => $connection->owner_id]);
+        }
+    }
+
+    private function accessToken(StorageConnection $connection): string
+    {
+        if ($connection->status !== 'connected') {
+            throw new GoogleDriveException('Akses Google Drive berakhir. Hubungkan kembali.');
+        }
+
+        try {
+            $refreshToken = $connection->refresh_token;
+        } catch (Throwable $e) {
+            $connection->update(['status' => 'revoked', 'refresh_token' => null]);
+            throw new GoogleDriveException('Akses Google Drive berakhir. Hubungkan kembali.', 0, $e);
+        }
+
+        if (! $refreshToken) {
+            throw new GoogleDriveException('Google Drive belum terhubung.');
+        }
+
+        try {
+            $response = Http::asForm()->acceptJson()->timeout(15)->post(self::TOKEN_URL, [
+                'refresh_token' => $refreshToken,
+                'client_id' => config('services.google_drive.client_id'),
+                'client_secret' => config('services.google_drive.client_secret'),
+                'grant_type' => 'refresh_token',
+            ]);
+        } catch (Throwable $e) {
+            throw new GoogleDriveException('Google Drive tidak dapat dihubungi.', 0, $e);
+        }
+
+        if ($response->failed()) {
+            $revoked = $response->json('error') === 'invalid_grant';
+            if ($revoked) {
+                $connection->update(['status' => 'revoked', 'refresh_token' => null]);
+            }
+            Log::warning('google_drive.token_refresh_failed', [
+                'owner_id' => $connection->owner_id,
+                'status' => $response->status(),
+                'revoked' => $revoked,
+            ]);
+            throw new GoogleDriveException($revoked
+                ? 'Akses Google Drive berakhir. Hubungkan kembali.'
+                : 'Google Drive gagal memberi akses.');
+        }
+
+        $accessToken = $response->json('access_token');
+        if (! is_string($accessToken) || $accessToken === '') {
+            throw new GoogleDriveException('Google Drive gagal memberi akses.');
+        }
+
+        return $accessToken;
+    }
+}

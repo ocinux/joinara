@@ -9,7 +9,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('events', function (Blueprint $table) {
-            $table->string('template_key')->default('sagara-minimal');
+            $table->string('template_key')->default('sagara');
             $table->string('storage_provider')->default('local');
             $table->string('storage_folder')->nullable();
         });

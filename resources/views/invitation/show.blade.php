@@ -3,6 +3,11 @@
     $pairing = trim(($event->partner_1 ?? '').(($event->partner_2 ?? '') ? ' & '.$event->partner_2 : ''));
     $date = $event->starts_at->locale('id')->translatedFormat('l, d F Y');
     $time = $event->starts_at->format('H.i');
+    $eventLabels = ['wedding' => 'Undangan Pernikahan', 'birthday' => 'Undangan Ulang Tahun', 'corporate' => 'Undangan Acara Kantor', 'community' => 'Undangan Komunitas', 'concert' => 'Undangan Konser', 'other' => 'Undangan Acara'];
+    $eventGreeting = $event->event_type === 'wedding'
+        ? 'Kami dengan penuh rasa syukur mengundang Anda untuk hadir dalam momen bahagia kami.'
+        : 'Dengan senang hati kami mengundang Anda untuk hadir dan berbagi momen bersama.';
+    $timeLabel = $event->event_type === 'wedding' ? 'Akad & Resepsi' : 'Acara dimulai';
 @endphp
 
 @extends('layouts.invitation')
@@ -11,7 +16,7 @@
 
 @section('content')
     <header class="invite-hero">
-        <p class="invite-eyebrow">Undangan Pernikahan</p>
+        <p class="invite-eyebrow">{{ $eventLabels[$event->event_type] ?? 'Undangan Acara' }}</p>
         {{-- ponytail: foto pasangan akan ditambahkan saat MVP-7 selesai; sementara gunakan bingkai dekoratif --}}
         <div class="invite-ornament" aria-hidden="true"></div>
         <h1 id="names">{{ $pairing ?: $event->name }}</h1>
@@ -20,14 +25,14 @@
 
     <section class="invite-section invite-quote" aria-label="Salam">
         <h2 class="visually-hidden">Ucapan</h2>
-        <p>Kami dengan penuh rasa syukur mengundang Anda untuk hadir dalam momen bahagia kami.</p>
+        <p>{{ $eventGreeting }}</p>
     </section>
 
     <section class="invite-section" aria-labelledby="detail-heading">
         <h2 id="detail-heading">Detail Acara</h2>
         <dl class="invite-detail">
             <dt>Waktu</dt>
-            <dd>{{ $time }} — Akad &amp; Resepsi</dd>
+            <dd>{{ $time }} — {{ $timeLabel }}</dd>
             @if ($event->location)
                 <dt>Lokasi</dt>
                 <dd>

@@ -10,7 +10,7 @@
                 <div class="template-sample template-{{ $key }}" aria-hidden="true"><span>{{ $template['name'] }}</span></div>
                 <h2>{{ $template['name'] }}</h2>
                 <p>{{ $template['description'] }}</p>
-                <a class="btn" href="{{ route('events.create') }}">Pakai template</a>
+                <a class="btn" href="{{ route('events.create', ['template_key' => $key]) }}">Pakai template</a>
             </article>
         @endforeach
     </div>

@@ -19,6 +19,9 @@ class EventManagementTest extends TestCase
             'location' => 'Bandung',
             'partner_1' => 'Rina',
             'partner_2' => 'Dimas',
+            'event_type' => 'wedding',
+            'template_key' => 'sagara',
+            'storage_provider' => 'local',
         ], $overrides);
     }
 

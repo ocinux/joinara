@@ -37,6 +37,7 @@
         };
         type.addEventListener('change', update);
         const query = new URLSearchParams(window.location.search);
+        if (query.has('event_type') && [...type.options].some(option => option.value === query.get('event_type'))) type.value = query.get('event_type');
         if (query.has('template_key')) {
             const requested = options.find(option => option.querySelector('input').value === query.get('template_key'));
             if (requested && requested.dataset.types.split(',').includes(type.value)) requested.querySelector('input').checked = true;
@@ -60,3 +61,4 @@
 <input type="text" name="location" maxlength="255" value="{{ old('location', $event->location) }}" />
 @error('name')<p class="error">{{ $message }}</p>@enderror
 @error('starts_at')<p class="error">{{ $message }}</p>@enderror
+@error('template_key')<p class="error" role="alert">{{ $message }}</p>@enderror

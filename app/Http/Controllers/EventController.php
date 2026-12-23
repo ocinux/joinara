@@ -19,6 +19,17 @@ class EventController extends Controller
         'arsip' => ['name' => 'Arsip Acara', 'description' => 'Tenang untuk seminar dan dokumentasi.', 'types' => ['other', 'corporate', 'community']],
     ];
 
+    private static function defaultTemplate(string $eventType): string
+    {
+        foreach (self::TEMPLATES as $key => $template) {
+            if (in_array($eventType, $template['types'], true)) {
+                return $key;
+            }
+        }
+
+        return 'sagara';
+    }
+
     private const RULES = [
         'name' => ['required', 'string', 'max:255'],
         'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
@@ -88,13 +99,17 @@ class EventController extends Controller
     public function update(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
+        $templateProvided = $request->filled('template_key');
         $payload = $request->merge([
             'event_type' => $request->input('event_type', $event->event_type ?: 'wedding'),
-            'template_key' => $request->input('template_key', $event->template_key ?: 'sagara'),
+            'template_key' => $request->input('template_key', $event->template_key ?: self::defaultTemplate($request->input('event_type', $event->event_type ?: 'wedding'))),
             'storage_provider' => $request->input('storage_provider', $event->storage_provider ?: 'local'),
         ])->validate(self::RULES);
-        $payload['template_key'] ??= 'sagara';
+        $payload['template_key'] ??= self::defaultTemplate($payload['event_type']);
         $payload['storage_provider'] ??= 'local';
+        if (! $templateProvided && ! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            $payload['template_key'] = self::defaultTemplate($payload['event_type']);
+        }
         if (! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
             throw \Illuminate\Validation\ValidationException::withMessages([
                 'template_key' => 'Template tidak tersedia untuk jenis event ini.',

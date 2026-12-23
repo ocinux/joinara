@@ -96,21 +96,53 @@ class GoogleDriveService
             throw new GoogleDriveException('File lokal untuk Google Drive tidak ditemukan.');
         }
 
-        $folderId = $connection->folder_id ?: config('services.google_drive.folder_id');
-        $boundary = 'joinara'.bin2hex(random_bytes(12));
-        $metadata = json_encode([
+        $metadata = [
             'name' => $filename,
             'mimeType' => $mime,
-            'parents' => [$folderId],
+            'parents' => [$this->folderId($connection)],
             'appProperties' => [
                 'joinara_event_id' => (string) $event->id,
                 'joinara_upload_key' => $uploadKey,
             ],
-        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        ];
+
+        return $this->sendFile($accessToken, ['event_id' => $event->id], $metadata, $contents, $mime);
+    }
+
+    /** Non-sensitive connection check: creates a small text file in the configured folder. */
+    public function uploadTestFile(StorageConnection $connection): string
+    {
+        $accessToken = $this->accessToken($connection);
+        $filename = 'joinara-test-'.now()->utc()->format('Ymd-His').'-'.bin2hex(random_bytes(3)).'.txt';
+        $contents = "Joinara Google Drive connection test.\nTimestamp: ".now()->toIso8601String()."\nNon-sensitive test file. Safe to delete.\n";
+        $metadata = [
+            'name' => $filename,
+            'mimeType' => 'text/plain',
+            'parents' => [$this->folderId($connection)],
+            'appProperties' => ['joinara_test' => 'connection-check'],
+        ];
+
+        return $this->sendFile($accessToken, ['owner_id' => $connection->owner_id], $metadata, $contents, 'text/plain');
+    }
+
+    private function folderId(StorageConnection $connection): string
+    {
+        $folderId = $connection->folder_id ?: config('services.google_drive.folder_id');
+        if (! is_string($folderId) || $folderId === '') {
+            throw new GoogleDriveException('Folder Google Drive belum dikonfigurasi.');
+        }
+
+        return $folderId;
+    }
+
+    private function sendFile(string $accessToken, array $logContext, array $metadata, string $contents, string $mime): string
+    {
+        $boundary = 'joinara'.bin2hex(random_bytes(12));
+        $metadataJson = json_encode($metadata, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
 
         $body = "--{$boundary}\r\n"
             ."Content-Type: application/json; charset=UTF-8\r\n\r\n"
-            .$metadata."\r\n"
+            .$metadataJson."\r\n"
             ."--{$boundary}\r\n"
             ."Content-Type: {$mime}\r\n\r\n"
             .$contents."\r\n"
@@ -123,13 +155,13 @@ class GoogleDriveService
                 ->withBody($body, 'multipart/related; boundary='.$boundary)
                 ->post(self::UPLOAD_URL.'?uploadType=multipart&fields=id,name,parents');
         } catch (Throwable $e) {
-            Log::warning('google_drive.upload_failed', ['event_id' => $event->id, 'reason' => 'network']);
+            Log::warning('google_drive.upload_failed', $logContext + ['reason' => 'network']);
             throw new GoogleDriveException('Google Drive tidak dapat dihubungi.', 0, $e);
         }
 
         $fileId = $response->json('id');
         if ($response->failed() || ! is_string($fileId) || $fileId === '') {
-            Log::warning('google_drive.upload_failed', ['event_id' => $event->id, 'status' => $response->status()]);
+            Log::warning('google_drive.upload_failed', $logContext + ['status' => $response->status()]);
             throw new GoogleDriveException('Google Drive gagal menyimpan file.');
         }
 

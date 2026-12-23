@@ -31,9 +31,10 @@ GOOGLE_DRIVE_FOLDER_ID=1_EUN6WWu2Kmxx_hhr5A8oF5s4gwC0Mqy
 1. Owner signs in to Joinara and opens an event's storage page.
 2. Owner selects `Hubungkan Google Drive` and approves Google consent.
 3. Joinara stores an encrypted refresh token per owner; access tokens stay in memory only.
-4. Owner selects `Google Drive` as the event's storage destination and saves.
-5. New guest photo uploads are written to local private storage first, then uploaded to the configured Drive folder with a stable upload key.
-6. If Drive fails, the photo stays safely in local storage and the guest sees a fallback notice.
+4. Owner can press `Tes upload file kecil` to create one non-sensitive `joinara-test-*.txt` file in the configured folder without touching event photos or data.
+5. Owner selects `Google Drive` as the event's storage destination and saves.
+6. New guest photo uploads are written to local private storage first, then uploaded to the configured Drive folder with a stable upload key.
+7. If Drive fails, the photo stays safely in local storage and the guest sees a fallback notice.
 
 OAuth state and PKCE verifier are stored in the authenticated session and checked on callback. Callback routes require owner login. Owner A cannot see or change Owner B's connection, event, or media.
 
@@ -51,4 +52,4 @@ Local tests mock Google endpoints and require no real Google account:
 php artisan test --filter='GoogleDrive|EventTemplateUpgrade|UploadValidation|PrivacyGate'
 ```
 
-Manual live check: configure the environment above, run `php artisan serve --port=8000`, connect Drive from an event storage page, select Google Drive, then upload a photo through the guest invitation link. Confirm the file appears in the configured Drive folder and the media row has `drive_file_id` set.
+Manual live check: configure the environment above, run `php artisan serve --port=8000`, connect Drive from an event storage page, press `Tes upload file kecil` and confirm `joinara-test-*.txt` appears in the configured Drive folder. Then select Google Drive and upload a photo through the guest invitation link. Confirm the media row has `drive_file_id` set.

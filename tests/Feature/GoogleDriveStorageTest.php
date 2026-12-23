@@ -84,7 +84,70 @@ class GoogleDriveStorageTest extends TestCase
             ->assertSee('Google Drive terhubung')
             ->assertSee('owner@example.com')
             ->assertSee('folder-test')
+            ->assertSee('Tes upload file kecil')
             ->assertSee('Putuskan Google Drive');
+    }
+
+    public function test_test_upload_creates_non_sensitive_file_in_configured_folder(): void
+    {
+        $owner = User::factory()->create();
+        $connection = $this->connection($owner);
+        $event = $this->driveEvent($owner, 'local');
+        $uploadBody = '';
+
+        Http::fake(function (Request $request) use (&$uploadBody) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'test-access-token']);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadBody = $request->body();
+
+                return Http::response(['id' => 'test-file-123']);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->post('/auth/google/test-upload', ['event' => $event->id])
+            ->assertRedirect(route('events.storage', $event))
+            ->assertSessionHas('status', 'Tes upload berhasil. File uji dibuat di Google Drive (ID: test-file-123).');
+
+        $this->assertStringContainsString('"name":"joinara-test-', $uploadBody);
+        $this->assertStringContainsString('"parents":["folder-test"]', $uploadBody);
+        $this->assertStringContainsString('"appProperties":{"joinara_test":"connection-check"}', $uploadBody);
+        $this->assertStringContainsString('Joinara Google Drive connection test.', $uploadBody);
+        $this->assertStringContainsString('Non-sensitive test file. Safe to delete.', $uploadBody);
+        $this->assertNotNull($connection->fresh()->last_synced_at);
+    }
+
+    public function test_test_upload_requires_connected_owner(): void
+    {
+        $owner = User::factory()->create();
+        $event = $this->driveEvent($owner, 'local');
+        Http::fake();
+
+        $this->actingAs($owner)->post('/auth/google/test-upload', ['event' => $event->id])
+            ->assertRedirect(route('events.storage', $event))
+            ->assertSessionHas('error', 'Google Drive belum terhubung.');
+        Http::assertNothingSent();
+    }
+
+    public function test_test_upload_failure_shows_error_without_claiming_success(): void
+    {
+        $owner = User::factory()->create();
+        $event = $this->driveEvent($owner, 'local');
+        $this->connection($owner);
+        Http::fake(function (Request $request) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'test-access-token']);
+            }
+
+            return Http::response(['error' => 'backendError'], 500);
+        });
+
+        $this->actingAs($owner)->post('/auth/google/test-upload', ['event' => $event->id])
+            ->assertRedirect(route('events.storage', $event))
+            ->assertSessionHas('error', 'Tes upload gagal: Google Drive gagal menyimpan file.');
     }
 
     public function test_guest_upload_to_drive_uses_configured_folder_and_records_file_id(): void

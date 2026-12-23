@@ -18,6 +18,12 @@
             @endif
             <p>Folder ID: <code>{{ $connection->folder_id }}</code></p>
             <p class="muted">Joinara meminta akses <code>drive.file</code> dan email akun. File baru dibuat di folder tersebut; file Drive lain tidak dibuka. Akses awal diberikan lewat halaman izin Google.</p>
+            <form method="POST" action="{{ route('google.drive.test-upload') }}">
+                @csrf
+                <input type="hidden" name="event" value="{{ $event->id }}" />
+                <button class="btn" type="submit">Tes upload file kecil</button>
+            </form>
+            <p class="muted">Tes membuat satu file teks tanpa data pribadi di folder Drive. Tidak mengubah foto atau data event.</p>
             <form method="POST" action="{{ route('google.drive.disconnect') }}"
                   onsubmit="return confirm('Putuskan Google Drive? File yang sudah tersimpan tetap berada di Drive.');">
                 @csrf

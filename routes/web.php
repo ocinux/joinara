@@ -41,6 +41,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/auth/google', [GoogleDriveController::class, 'redirect'])->name('google.drive.redirect');
     Route::get('/auth/google/callback', [GoogleDriveController::class, 'callback'])->name('google.drive.callback');
+    Route::post('/auth/google/test-upload', [GoogleDriveController::class, 'testUpload'])->name('google.drive.test-upload');
     Route::post('/auth/google/disconnect', [GoogleDriveController::class, 'disconnect'])->name('google.drive.disconnect');
     Route::get('/events/{event}/storage', [EventController::class, 'storage'])->name('events.storage');
     Route::patch('/events/{event}/storage', [EventController::class, 'updateStorage'])->name('events.storage.update');

@@ -86,6 +86,30 @@ class GoogleDriveController extends Controller
         return $this->back($event, 'Google Drive terhubung.', true);
     }
 
+    public function testUpload(Request $request, GoogleDriveService $drive): RedirectResponse
+    {
+        $event = $request->filled('event') ? $request->user()->events()->find($request->input('event')) : null;
+        $connection = $request->user()->storageConnection()->first();
+
+        if (! $connection || $connection->status !== 'connected') {
+            return $this->back($event, 'Google Drive belum terhubung.');
+        }
+        if (! $drive->configured()) {
+            return $this->back($event, 'Google Drive belum dikonfigurasi di server.');
+        }
+
+        try {
+            $fileId = $drive->uploadTestFile($connection);
+            $connection->update(['last_synced_at' => now()]);
+
+            return $this->back($event, 'Tes upload berhasil. File uji dibuat di Google Drive (ID: '.$fileId.').', true);
+        } catch (GoogleDriveException $e) {
+            return $this->back($event, 'Tes upload gagal: '.$e->getMessage());
+        } catch (Throwable) {
+            return $this->back($event, 'Tes upload gagal karena kesalahan tidak terduga.');
+        }
+    }
+
     public function disconnect(Request $request, GoogleDriveService $drive): RedirectResponse
     {
         $event = $request->filled('event') ? $request->user()->events()->find($request->input('event')) : null;

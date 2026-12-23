@@ -215,6 +215,7 @@ class GoogleDriveOAuthTest extends TestCase
     {
         $this->get('/auth/google')->assertRedirect('/login');
         $this->get('/auth/google/callback')->assertRedirect('/login');
+        $this->post('/auth/google/test-upload')->assertRedirect('/login');
         $this->post('/auth/google/disconnect')->assertRedirect('/login');
     }
 }

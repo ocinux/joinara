@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Event;
 use App\Models\Media;
-use App\Services\GoogleDriveService;
+use App\Services\MediaStorageManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -17,7 +17,7 @@ class EventMediaController extends Controller
 {
     private const STATUSES = ['pending', 'approved', 'rejected'];
 
-    public function __construct(private GoogleDriveService $drive)
+    public function __construct(private MediaStorageManager $storage)
     {
     }
 
@@ -46,82 +46,117 @@ class EventMediaController extends Controller
     public function approve(Request $request, string $event, string $media): RedirectResponse
     {
         $event = $this->ownedEvent($request, $event);
-        $item = $event->media()->findOrFail($media);
         $redirect = redirect()->route('media.index', $event);
-
-        if ($item->status !== 'approved') {
-            $item->update(['status' => 'approved']);
-        }
-
-        if ($event->storage_provider !== 'google-drive' || $item->drive_file_id) {
-            return $redirect->with('status', 'Foto disetujui.');
-        }
-
-        $connection = $event->owner?->storageConnection()->first();
-        if (! $connection || $connection->status !== 'connected' || ! $this->drive->configured()) {
-            return $redirect
-                ->with('status', 'Foto disetujui.')
-                ->with('error', 'Foto tetap tersimpan lokal karena Google Drive belum tersedia.');
+        $lock = $this->storage->lock($event);
+        if (! $lock) {
+            return $redirect->with('error', 'Foto sedang diproses. Coba lagi sebentar.');
         }
 
         try {
-            $fileId = $this->drive->uploadApproved($event, $connection, $item);
-            $item->update(['drive_file_id' => $fileId]);
-            $connection->update(['last_synced_at' => now()]);
+            // Re-read inside the lock so a concurrent reject/delete is observed.
+            $item = $event->media()->findOrFail($media);
 
-            return $redirect->with('status', 'Foto disetujui dan diunggah ke Google Drive.');
-        } catch (Throwable $e) {
-            Log::warning('google_drive.upload_failed', [
-                'event_id' => $event->id,
-                'media_id' => $item->id,
-                'error' => class_basename($e),
-            ]);
+            if ($item->status === 'rejected') {
+                return $redirect->with('error', 'Foto sudah ditolak. Muat ulang halaman bila ingin mengubahnya.');
+            }
 
-            return $redirect
-                ->with('status', 'Foto disetujui.')
-                ->with('error', 'Foto tetap tersimpan lokal karena Google Drive gagal diunggah.');
+            if ($item->status !== 'approved') {
+                $item->update(['status' => 'approved']);
+            }
+
+            if ($event->storage_provider !== 'google-drive' || $item->drive_file_id) {
+                return $redirect->with('status', 'Foto disetujui.');
+            }
+
+            $connection = $event->owner?->storageConnection()->first();
+            if (! $connection || $connection->status !== 'connected' || ! $this->storage->driveConfigured()) {
+                return $redirect
+                    ->with('status', 'Foto disetujui.')
+                    ->with('error', 'Foto tetap tersimpan lokal karena Google Drive belum tersedia.');
+            }
+
+            try {
+                $fileId = $this->storage->uploadApproved($event, $connection, $item);
+                $item->update(['drive_file_id' => $fileId]);
+                $connection->update(['last_synced_at' => now()]);
+
+                return $redirect->with('status', 'Foto disetujui dan diunggah ke Google Drive.');
+            } catch (Throwable $e) {
+                Log::warning('google_drive.upload_failed', [
+                    'event_id' => $event->id,
+                    'media_id' => $item->id,
+                    'error' => class_basename($e),
+                ]);
+
+                return $redirect
+                    ->with('status', 'Foto disetujui.')
+                    ->with('error', 'Foto tetap tersimpan lokal karena Google Drive gagal diunggah.');
+            }
+        } finally {
+            $lock->release();
         }
     }
 
     public function reject(Request $request, string $event, string $media): RedirectResponse
     {
         $event = $this->ownedEvent($request, $event);
-        $item = $event->media()->findOrFail($media);
+        $redirect = redirect()->route('media.index', $event);
+        $lock = $this->storage->lock($event);
+        if (! $lock) {
+            return $redirect->with('error', 'Foto sedang diproses. Coba lagi sebentar.');
+        }
 
-        if ($item->drive_file_id) {
-            $error = $this->deleteDriveCopy($event, $item);
+        try {
+            $item = $event->media()->findOrFail($media);
+            $error = $this->deleteDriveCopies($event, $item);
             if ($error) {
-                return redirect()->route('media.index', $event)->with('error', $error);
+                return $redirect->with('error', $error);
             }
-            $item->update(['drive_file_id' => null]);
-        }
 
-        if ($item->status !== 'rejected') {
-            $item->update(['status' => 'rejected']);
-        }
+            $updates = [];
+            if ($item->drive_file_id) {
+                $updates['drive_file_id'] = null;
+            }
+            if ($item->status !== 'rejected') {
+                $updates['status'] = 'rejected';
+            }
+            if ($updates !== []) {
+                $item->update($updates);
+            }
 
-        return redirect()->route('media.index', $event)->with('status', 'Foto ditolak.');
+            return $redirect->with('status', 'Foto ditolak.');
+        } finally {
+            $lock->release();
+        }
     }
 
-    /** Remove both copies safely; if Drive fails, keep local row/file so nothing is orphaned. */
+    /** Remove both copies safely; if Drive/local fails, keep local row/file so nothing is orphaned. */
     public function destroy(Request $request, string $event, string $media): RedirectResponse
     {
         $event = $this->ownedEvent($request, $event);
-        $item = $event->media()->findOrFail($media);
-
-        if ($item->drive_file_id) {
-            $error = $this->deleteDriveCopy($event, $item);
-            if ($error) {
-                return redirect()->route('media.index', $event)->with('error', $error);
-            }
+        $redirect = redirect()->route('media.index', $event);
+        $lock = $this->storage->lock($event);
+        if (! $lock) {
+            return $redirect->with('error', 'Foto sedang diproses. Coba lagi sebentar.');
         }
 
-        $this->deleteFile($item, $event);
-        $item->delete();
+        try {
+            $item = $event->media()->findOrFail($media);
+            $error = $this->deleteDriveCopies($event, $item);
+            if ($error) {
+                return $redirect->with('error', $error);
+            }
 
-        return redirect()
-            ->route('media.index', $event)
-            ->with('status', 'Foto dihapus.');
+            if (! $this->storage->deleteLocalFile($event, $item)) {
+                return $redirect->with('error', 'Foto belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+            }
+
+            $item->delete();
+
+            return $redirect->with('status', 'Foto dihapus.');
+        } finally {
+            $lock->release();
+        }
     }
 
     /** Owner-only inline preview; pending media is never served publicly. */
@@ -130,7 +165,7 @@ class EventMediaController extends Controller
         $event = $this->ownedEvent($request, $event);
         $item = $event->media()->findOrFail($media);
 
-        abort_unless($this->isSafePath($item->path, $event), 404);
+        abort_unless($this->storage->isSafePath($item->path, $event), 404);
         abort_unless(Storage::disk('local')->exists($item->path), 404);
 
         // Private disk: no cache headers, no long-lived copies on shared proxies.
@@ -140,46 +175,16 @@ class EventMediaController extends Controller
         ], 'inline');
     }
 
-    private function deleteDriveCopy(Event $event, Media $item): ?string
+    private function deleteDriveCopies(Event $event, Media $item): ?string
     {
-        $connection = $event->owner?->storageConnection()->first();
-        if (! $connection || $connection->status !== 'connected' || ! $this->drive->configured()) {
-            return 'Foto belum dihapus karena Google Drive tidak terhubung. Hubungkan kembali Drive lalu coba hapus lagi.';
-        }
-
-        try {
-            $this->drive->deleteFile($connection, $item->drive_file_id);
-
+        $failure = $this->storage->deleteDriveCopies($event, $item);
+        if ($failure === null) {
             return null;
-        } catch (Throwable $e) {
-            Log::warning('google_drive.delete_failed', [
-                'event_id' => $event->id,
-                'media_id' => $item->id,
-                'error' => class_basename($e),
-            ]);
-
-            return 'Foto belum dihapus karena salinan Google Drive gagal dihapus. Coba lagi setelah koneksi Drive sehat.';
-        }
-    }
-
-    private function deleteFile(Media $item, Event $event): void
-    {
-        if (! $this->isSafePath($item->path, $event)) {
-            return;
         }
 
-        Storage::disk('local')->delete($item->path);
-    }
-
-    /**
-     * Uploads always land in `media/event-{id}/...`. Anything else (traversal, other events,
-     * absolute paths) is refused before a disk call so a bad row cannot delete foreign files.
-     */
-    private function isSafePath(string $path, Event $event): bool
-    {
-        $prefix = 'media/event-'.$event->id.'/';
-
-        return str_starts_with($path, $prefix) && ! str_contains($path, '..');
+        return $failure === 'disconnected'
+            ? 'Foto belum dihapus karena Google Drive tidak terhubung. Hubungkan kembali Drive lalu coba hapus lagi.'
+            : 'Foto belum dihapus karena salinan Google Drive gagal dihapus. Coba lagi setelah koneksi Drive sehat.';
     }
 
     private function ownedEvent(Request $request, string $event): Event

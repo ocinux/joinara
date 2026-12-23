@@ -119,7 +119,7 @@ class GoogleDriveService
             throw new GoogleDriveException('Hanya foto yang disetujui yang boleh diunggah ke Google Drive.');
         }
 
-        $uploadKey = pathinfo($media->path, PATHINFO_FILENAME);
+        $uploadKey = $this->uploadKey($media);
         $extension = strtolower(pathinfo($media->path, PATHINFO_EXTENSION) ?: 'jpg');
         $mime = match ($extension) {
             'png' => 'image/png',
@@ -127,14 +127,109 @@ class GoogleDriveService
             default => 'image/jpeg',
         };
 
-        return $this->upload(
-            $event,
-            $connection,
-            $media->path,
-            'event-'.$event->id.'-'.$uploadKey.'.'.$extension,
-            $mime,
-            $uploadKey
+        // A previous attempt may have created the remote file before its response
+        // arrived. Reuse that copy instead of creating a duplicate on retry.
+        $existing = $this->findUploadedFileIds($event, $connection, $uploadKey);
+        if ($existing !== []) {
+            return $existing[0];
+        }
+
+        try {
+            return $this->upload(
+                $event,
+                $connection,
+                $media->path,
+                'event-'.$event->id.'-'.$uploadKey.'.'.$extension,
+                $mime,
+                $uploadKey
+            );
+        } catch (Throwable $e) {
+            // The create request was ambiguous (for example a timeout after Drive
+            // committed). Reconcile by appProperties before reporting failure.
+            try {
+                $reconciled = $this->findUploadedFileIds($event, $connection, $uploadKey);
+                if ($reconciled !== []) {
+                    return $reconciled[0];
+                }
+            } catch (Throwable) {
+                Log::warning('google_drive.reconcile_failed', [
+                    'event_id' => $event->id,
+                    'media_id' => $media->id,
+                    'reason' => 'upload_failure',
+                ]);
+            }
+
+            throw $e;
+        }
+    }
+
+    /** Delete every Drive copy for this media; no stored ID means the create may have timed out. */
+    public function deleteMediaCopies(Event $event, StorageConnection $connection, Media $media): void
+    {
+        $storedId = trim((string) $media->drive_file_id);
+        $fileIds = $storedId !== ''
+            ? [$storedId]
+            : $this->findUploadedFileIds($event, $connection, $this->uploadKey($media));
+
+        foreach (array_unique($fileIds) as $fileId) {
+            $this->deleteFile($connection, $fileId);
+        }
+    }
+
+    /**
+     * Find remote files created by this app for one media upload key.
+     * appProperties are private to the OAuth client and stable across retries.
+     *
+     * @return list<string>
+     */
+    public function findUploadedFileIds(Event $event, StorageConnection $connection, string $uploadKey): array
+    {
+        $accessToken = $this->accessToken($connection);
+        $folderId = $this->folderId($connection);
+        $q = sprintf(
+            "trashed = false and '%s' in parents and appProperties has { key='joinara_event_id' and value='%s' } and appProperties has { key='joinara_upload_key' and value='%s' }",
+            $this->escapeDriveQuery($folderId),
+            $this->escapeDriveQuery((string) $event->id),
+            $this->escapeDriveQuery($uploadKey)
         );
+
+        try {
+            $response = Http::withToken($accessToken)
+                ->acceptJson()
+                ->timeout(20)
+                ->get(self::FILES_URL, [
+                    'q' => $q,
+                    'spaces' => 'drive',
+                    'pageSize' => 100,
+                    'fields' => 'files(id,name)',
+                ]);
+        } catch (Throwable $e) {
+            Log::warning('google_drive.reconcile_failed', [
+                'event_id' => $event->id,
+                'owner_id' => $connection->owner_id,
+                'reason' => 'network',
+            ]);
+            throw new GoogleDriveException('Google Drive tidak dapat dihubungi.', 0, $e);
+        }
+
+        if ($response->failed()) {
+            Log::warning('google_drive.reconcile_failed', [
+                'event_id' => $event->id,
+                'owner_id' => $connection->owner_id,
+                'status' => $response->status(),
+            ]);
+            throw new GoogleDriveException('Google Drive gagal memeriksa salinan file.');
+        }
+
+        $ids = [];
+        foreach ((array) $response->json('files', []) as $file) {
+            $id = is_array($file) ? ($file['id'] ?? null) : null;
+            if (is_string($id) && trim($id) !== '') {
+                $ids[] = trim($id);
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     public function deleteFile(StorageConnection $connection, string $driveFileId): void
@@ -177,6 +272,16 @@ class GoogleDriveService
         ];
 
         return $this->sendFile($accessToken, ['owner_id' => $connection->owner_id], $metadata, $contents, 'text/plain');
+    }
+
+    private function uploadKey(Media $media): string
+    {
+        return pathinfo($media->path, PATHINFO_FILENAME);
+    }
+
+    private function escapeDriveQuery(string $value): string
+    {
+        return str_replace(['\\', "'"], ['\\\\', "\\'"], $value);
     }
 
     private function folderId(StorageConnection $connection): string

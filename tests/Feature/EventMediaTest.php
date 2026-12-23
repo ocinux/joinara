@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\Guest;
 use App\Models\Media;
 use App\Models\User;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -237,5 +238,42 @@ class EventMediaTest extends TestCase
             ->assertOk()
             ->assertDontSee($item->path)
             ->assertDontSee('/media/'.$item->id);
+    }
+
+    public function test_delete_keeps_metadata_and_reports_error_when_local_storage_refuses_delete(): void
+    {
+        [$owner, $event] = $this->ownerWithEvent();
+        $item = $this->media($event, 'pending');
+
+        $disk = \Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->with($item->path)->once()->andReturnTrue();
+        $disk->shouldReceive('delete')->with($item->path)->once()->andReturnFalse();
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+
+        $this->actingAs($owner)
+            ->delete("/events/{$event->id}/media/{$item->id}")
+            ->assertRedirect("/events/{$event->id}/media")
+            ->assertSessionHas('error', 'Foto belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+
+        $this->assertDatabaseHas('media', ['id' => $item->id, 'path' => $item->path]);
+    }
+
+    public function test_event_delete_keeps_event_and_media_when_local_storage_refuses_delete(): void
+    {
+        [$owner, $event] = $this->ownerWithEvent();
+        $item = $this->media($event, 'pending');
+
+        $disk = \Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->with($item->path)->once()->andReturnTrue();
+        $disk->shouldReceive('delete')->with($item->path)->once()->andReturnFalse();
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+
+        $this->actingAs($owner)
+            ->delete("/events/{$event->id}")
+            ->assertRedirect(route('events.show', $event))
+            ->assertSessionHas('error', 'Event belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+
+        $this->assertDatabaseHas('events', ['id' => $event->id]);
+        $this->assertDatabaseHas('media', ['id' => $item->id, 'path' => $item->path]);
     }
 }

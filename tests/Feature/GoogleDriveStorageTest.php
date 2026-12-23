@@ -6,6 +6,7 @@ use App\Models\Event;
 use App\Models\Media;
 use App\Models\StorageConnection;
 use App\Models\User;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
@@ -203,6 +204,9 @@ class GoogleDriveStorageTest extends TestCase
 
                 return Http::response(['access_token' => 'drive-access-token', 'expires_in' => 3600]);
             }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                return Http::response(['files' => []]);
+            }
             if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
                 $uploadBody = $request->body();
                 $uploadAuth = $request->header('Authorization')[0] ?? '';
@@ -386,6 +390,38 @@ class GoogleDriveStorageTest extends TestCase
         Storage::disk('local')->assertExists($path);
     }
 
+    public function test_local_delete_failure_after_drive_cleanup_keeps_metadata_and_reports_error(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'approved', 'drive-file-local-fail');
+
+        Http::fake(function (Request $request) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'delete-access-token']);
+            }
+            if ($request->method() === 'DELETE') {
+                return Http::response([], 204);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $disk = \Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->with($media->path)->once()->andReturnTrue();
+        $disk->shouldReceive('delete')->with($media->path)->once()->andReturnFalse();
+        Storage::shouldReceive('disk')->with('local')->andReturn($disk);
+
+        $this->actingAs($owner)->delete("/events/{$event->id}/media/{$media->id}")
+            ->assertRedirect(route('media.index', $event))
+            ->assertSessionHas('error', 'Foto belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+
+        $this->assertDatabaseHas('media', ['id' => $media->id, 'drive_file_id' => 'drive-file-local-fail']);
+        Http::assertSent(fn (Request $request) => $request->method() === 'DELETE'
+            && str_contains($request->url(), 'googleapis.com/drive/v3/files/drive-file-local-fail'));
+    }
+
     public function test_delete_refuses_to_orphan_drive_copy_when_drive_disconnected(): void
     {
         $owner = User::factory()->create();
@@ -522,5 +558,315 @@ class GoogleDriveStorageTest extends TestCase
         $this->assertDatabaseHas('events', ['id' => $event->id]);
         $this->assertDatabaseHas('media', ['id' => $media->id, 'drive_file_id' => 'event-drive-fail']);
         Storage::disk('local')->assertExists($path);
+    }
+
+    public function test_timeout_reconciles_created_remote_file_and_reuses_its_id(): void
+    {
+        $owner = User::factory()->create();
+        $connection = $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'approved');
+        $uploadKey = pathinfo($media->path, PATHINFO_FILENAME);
+        $listCalls = 0;
+        $uploadPosts = 0;
+        $listUrl = '';
+
+        Http::fake(function (Request $request) use (&$listCalls, &$uploadPosts, &$listUrl) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                $listCalls++;
+                $listUrl = $request->url();
+
+                return Http::response(['files' => $listCalls >= 2 ? [['id' => 'remote-created-after-timeout']] : []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadPosts++;
+
+                return \Illuminate\Http\Client\Factory::failedConnection('timed out waiting for Drive response')($request);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertRedirect(route('media.index', $event))
+            ->assertSessionHas('status', 'Foto disetujui dan diunggah ke Google Drive.')
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(1, $uploadPosts);
+        $this->assertSame(2, $listCalls);
+        $this->assertSame('remote-created-after-timeout', $media->fresh()->drive_file_id);
+        $this->assertNotNull($connection->fresh()->last_synced_at);
+        $decodedQuery = urldecode($listUrl);
+        $this->assertStringContainsString("'folder-test' in parents", $decodedQuery);
+        $this->assertStringContainsString("key='joinara_event_id' and value='{$event->id}'", $decodedQuery);
+        $this->assertStringContainsString("key='joinara_upload_key' and value='{$uploadKey}'", $decodedQuery);
+    }
+
+    public function test_retry_after_unreconciled_timeout_reuses_remote_file_without_duplicate_create(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'approved');
+        $listCalls = 0;
+        $uploadPosts = 0;
+
+        Http::fake(function (Request $request) use (&$listCalls, &$uploadPosts) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                $listCalls++;
+
+                return Http::response(['files' => $listCalls >= 3 ? [['id' => 'remote-created-before-first-timeout']] : []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadPosts++;
+
+                return \Illuminate\Http\Client\Factory::failedConnection('timed out waiting for Drive response')($request);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertSessionHas('status', 'Foto disetujui.')
+            ->assertSessionHas('error', 'Foto tetap tersimpan lokal karena Google Drive gagal diunggah.');
+
+        $this->assertSame('approved', $media->fresh()->status);
+        $this->assertNull($media->fresh()->drive_file_id);
+        $this->assertSame(1, $uploadPosts);
+        $this->assertSame(2, $listCalls);
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertSessionHas('status', 'Foto disetujui dan diunggah ke Google Drive.');
+
+        $this->assertSame(1, $uploadPosts);
+        $this->assertSame(3, $listCalls);
+        $this->assertSame('remote-created-before-first-timeout', $media->fresh()->drive_file_id);
+    }
+
+    public function test_delete_after_unreconciled_timeout_finds_and_deletes_remote_orphan(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'approved');
+        $path = $media->path;
+        $listCalls = 0;
+        $uploadPosts = 0;
+        $deletedUrls = [];
+
+        Http::fake(function (Request $request) use (&$listCalls, &$uploadPosts, &$deletedUrls) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                $listCalls++;
+
+                return Http::response(['files' => $listCalls >= 3 ? [['id' => 'remote-orphan-1'], ['id' => 'remote-orphan-2']] : []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadPosts++;
+
+                return \Illuminate\Http\Client\Factory::failedConnection('timed out waiting for Drive response')($request);
+            }
+            if ($request->method() === 'DELETE' && str_contains($request->url(), 'googleapis.com/drive/v3/files/')) {
+                $deletedUrls[] = $request->url();
+
+                return Http::response([], 204);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertSessionHas('error', 'Foto tetap tersimpan lokal karena Google Drive gagal diunggah.');
+        $this->assertNull($media->fresh()->drive_file_id);
+
+        $this->actingAs($owner)->delete("/events/{$event->id}/media/{$media->id}")
+            ->assertRedirect(route('media.index', $event))
+            ->assertSessionHas('status', 'Foto dihapus.');
+
+        $this->assertSame(1, $uploadPosts);
+        $this->assertSame(3, $listCalls);
+        $this->assertCount(2, $deletedUrls);
+        $this->assertStringContainsString('/files/remote-orphan-1', $deletedUrls[0]);
+        $this->assertStringContainsString('/files/remote-orphan-2', $deletedUrls[1]);
+        $this->assertDatabaseMissing('media', ['id' => $media->id]);
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    public function test_concurrent_reject_is_blocked_while_approval_upload_is_in_flight(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'pending');
+        $nestedReject = null;
+        $uploadPosts = 0;
+        $deleteUrls = [];
+
+        Http::fake(function (Request $request) use (&$nestedReject, &$uploadPosts, &$deleteUrls, $owner, $event, $media) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                return Http::response(['files' => []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadPosts++;
+                // Overlap a reject request at the exact point where the old code
+                // had approved status but no persisted drive_file_id yet.
+                $nestedReject = $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/reject");
+                $nestedReject->assertRedirect(route('media.index', $event))
+                    ->assertSessionHas('error', 'Foto sedang diproses. Coba lagi sebentar.');
+
+                return Http::response(['id' => 'drive-file-locked']);
+            }
+            if ($request->method() === 'DELETE' && str_contains($request->url(), 'googleapis.com/drive/v3/files/')) {
+                $deleteUrls[] = $request->url();
+
+                return Http::response([], 204);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertRedirect(route('media.index', $event))
+            ->assertSessionHas('status', 'Foto disetujui dan diunggah ke Google Drive.');
+
+        $this->assertNotNull($nestedReject);
+        $this->assertSame('approved', $media->fresh()->status);
+        $this->assertSame('drive-file-locked', $media->fresh()->drive_file_id);
+        $this->assertSame([], $deleteUrls);
+
+        // Once approval releases the lock, reject removes the Drive copy.
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/reject")
+            ->assertSessionHas('status', 'Foto ditolak.');
+        $this->assertSame('rejected', $media->fresh()->status);
+        $this->assertNull($media->fresh()->drive_file_id);
+        $this->assertCount(1, $deleteUrls);
+        $this->assertStringContainsString('/files/drive-file-locked', $deleteUrls[0]);
+    }
+
+    public function test_concurrent_delete_is_blocked_while_approval_upload_is_in_flight(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'pending');
+        $path = $media->path;
+        $nestedDelete = null;
+        $uploadPosts = 0;
+        $deleteUrls = [];
+
+        Http::fake(function (Request $request) use (&$nestedDelete, &$uploadPosts, &$deleteUrls, $owner, $event, $media) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                return Http::response(['files' => []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $uploadPosts++;
+                $nestedDelete = $this->actingAs($owner)->delete("/events/{$event->id}/media/{$media->id}");
+                $nestedDelete->assertRedirect(route('media.index', $event))
+                    ->assertSessionHas('error', 'Foto sedang diproses. Coba lagi sebentar.');
+
+                return Http::response(['id' => 'drive-file-delete-race']);
+            }
+            if ($request->method() === 'DELETE' && str_contains($request->url(), 'googleapis.com/drive/v3/files/')) {
+                $deleteUrls[] = $request->url();
+
+                return Http::response([], 204);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertSessionHas('status', 'Foto disetujui dan diunggah ke Google Drive.');
+
+        $this->assertNotNull($nestedDelete);
+        $this->assertDatabaseHas('media', ['id' => $media->id, 'status' => 'approved', 'drive_file_id' => 'drive-file-delete-race']);
+        Storage::disk('local')->assertExists($path);
+        $this->assertSame([], $deleteUrls);
+
+        $this->actingAs($owner)->delete("/events/{$event->id}/media/{$media->id}")
+            ->assertSessionHas('status', 'Foto dihapus.');
+        $this->assertDatabaseMissing('media', ['id' => $media->id]);
+        Storage::disk('local')->assertMissing($path);
+        $this->assertCount(1, $deleteUrls);
+        $this->assertStringContainsString('/files/drive-file-delete-race', $deleteUrls[0]);
+    }
+
+    public function test_concurrent_event_delete_is_blocked_while_approval_upload_is_in_flight(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'pending');
+        $nestedEventDelete = null;
+        $deleteUrls = [];
+
+        Http::fake(function (Request $request) use (&$nestedEventDelete, &$deleteUrls, $owner, $event, $media) {
+            if (str_ends_with($request->url(), '/token')) {
+                return Http::response(['access_token' => 'drive-access-token']);
+            }
+            if ($request->method() === 'GET' && str_starts_with($request->url(), 'https://www.googleapis.com/drive/v3/files?')) {
+                return Http::response(['files' => []]);
+            }
+            if (str_contains($request->url(), 'googleapis.com/upload/drive/v3/files')) {
+                $nestedEventDelete = $this->actingAs($owner)->delete("/events/{$event->id}");
+                $nestedEventDelete->assertRedirect(route('events.show', $event))
+                    ->assertSessionHas('error', 'Event sedang diproses. Coba lagi sebentar.');
+
+                return Http::response(['id' => 'drive-file-event-race']);
+            }
+            if ($request->method() === 'DELETE' && str_contains($request->url(), 'googleapis.com/drive/v3/files/')) {
+                $deleteUrls[] = $request->url();
+
+                return Http::response([], 204);
+            }
+
+            return Http::response([], 404);
+        });
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertSessionHas('status', 'Foto disetujui dan diunggah ke Google Drive.');
+
+        $this->assertNotNull($nestedEventDelete);
+        $this->assertDatabaseHas('events', ['id' => $event->id]);
+        $this->assertDatabaseHas('media', ['id' => $media->id, 'drive_file_id' => 'drive-file-event-race']);
+        $this->assertSame([], $deleteUrls);
+
+        $this->actingAs($owner)->delete("/events/{$event->id}")
+            ->assertRedirect('/events')
+            ->assertSessionHas('status', 'Event dihapus.');
+        $this->assertDatabaseMissing('events', ['id' => $event->id]);
+        $this->assertCount(1, $deleteUrls);
+        $this->assertStringContainsString('/files/drive-file-event-race', $deleteUrls[0]);
+    }
+
+    public function test_rejected_photo_cannot_be_approved_to_drive(): void
+    {
+        $owner = User::factory()->create();
+        $this->connection($owner);
+        $event = $this->driveEvent($owner);
+        $media = $this->media($event, 'rejected');
+        Http::fake();
+
+        $this->actingAs($owner)->patch("/events/{$event->id}/media/{$media->id}/approve")
+            ->assertRedirect(route('media.index', $event))
+            ->assertSessionHas('error', 'Foto sudah ditolak. Muat ulang halaman bila ingin mengubahnya.');
+
+        $this->assertSame('rejected', $media->fresh()->status);
+        $this->assertNull($media->fresh()->drive_file_id);
+        Http::assertNothingSent();
     }
 }

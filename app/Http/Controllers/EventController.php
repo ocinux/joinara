@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
+use App\Services\MediaStorageManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -153,44 +154,40 @@ class EventController extends Controller
         }
     }
 
-    public function destroy(Request $request, string $event, \App\Services\GoogleDriveService $drive): RedirectResponse
+    public function destroy(Request $request, string $event, MediaStorageManager $storage): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
-        $driveMedia = $event->media()->whereNotNull('drive_file_id')->get();
+        $lock = $storage->lock($event);
+        if (! $lock) {
+            return redirect()->route('events.show', $event)
+                ->with('error', 'Event sedang diproses. Coba lagi sebentar.');
+        }
 
-        if ($driveMedia->isNotEmpty()) {
-            $connection = $request->user()->storageConnection()->first();
-            if (! $connection || $connection->status !== 'connected' || ! $drive->configured()) {
-                return redirect()->route('events.show', $event)
-                    ->with('error', 'Event belum dihapus karena Google Drive tidak terhubung. Hubungkan kembali Drive lalu coba hapus lagi.');
-            }
-
-            foreach ($driveMedia as $item) {
-                try {
-                    $drive->deleteFile($connection, $item->drive_file_id);
-                    $item->update(['drive_file_id' => null]);
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('google_drive.delete_failed', [
-                        'event_id' => $event->id,
-                        'media_id' => $item->id,
-                        'error' => class_basename($e),
-                    ]);
-
+        try {
+            foreach ($event->media()->get() as $item) {
+                $failure = $storage->deleteDriveCopies($event, $item);
+                if ($failure === 'disconnected') {
+                    return redirect()->route('events.show', $event)
+                        ->with('error', 'Event belum dihapus karena Google Drive tidak terhubung. Hubungkan kembali Drive lalu coba hapus lagi.');
+                }
+                if ($failure === 'failed') {
                     return redirect()->route('events.show', $event)
                         ->with('error', 'Event belum dihapus karena salinan Google Drive gagal dihapus. Coba lagi setelah koneksi Drive sehat.');
                 }
             }
-        }
 
-        foreach ($event->media as $item) {
-            $prefix = 'media/event-'.$event->id.'/';
-            if (str_starts_with($item->path, $prefix) && ! str_contains($item->path, '..')) {
-                \Illuminate\Support\Facades\Storage::disk('local')->delete($item->path);
+            foreach ($event->media()->get() as $item) {
+                if (! $storage->deleteLocalFile($event, $item)) {
+                    return redirect()->route('events.show', $event)
+                        ->with('error', 'Event belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+                }
             }
+
+            $event->delete();
+
+            return redirect()->route('events.index')->with('status', 'Event dihapus.');
+        } finally {
+            $lock->release();
         }
-
-        $event->delete();
-
-        return redirect()->route('events.index')->with('status', 'Event dihapus.');
     }
 }

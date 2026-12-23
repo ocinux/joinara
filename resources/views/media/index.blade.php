@@ -53,7 +53,7 @@
                     <div class="media-actions">
                         <form method="POST" action="{{ route('media.approve', [$event, $item]) }}">
                             @csrf @method('PATCH')
-                            <button type="submit" class="btn-approve" @disabled($item->status === 'approved')>
+                            <button type="submit" class="btn-approve" @disabled($item->status === 'approved' || $item->status === 'rejected')>
                                 {{ $item->status === 'approved' ? 'Sudah disetujui' : 'Setujui' }}
                             </button>
                         </form>

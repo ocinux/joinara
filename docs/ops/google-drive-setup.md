@@ -34,9 +34,11 @@ GOOGLE_DRIVE_FOLDER_ID=1_EUN6WWu2Kmxx_hhr5A8oF5s4gwC0Mqy
 4. Owner can press `Tes upload file kecil` to create one non-sensitive `joinara-test-*.txt` file in the configured folder without touching event photos or data.
 5. Owner selects `Google Drive` as the event's storage destination and saves.
 6. Guest photo uploads always land in private local storage as `pending`. Pending photos are never copied to Drive, even when the event uses Google Drive.
-7. When the owner approves a photo, Joinara uploads that approved copy to the configured Drive folder with a stable upload key and stores `drive_file_id`.
-8. If the approval upload fails, the photo stays approved in local storage and the owner sees an error notice. Local storage remains the fallback.
-9. Deleting or rejecting an approved photo removes the Drive copy first. If Drive is disconnected or deletion fails, the local copy and media row are kept and an error is shown so nothing is orphaned. A Drive 404 is treated as already deleted and local cleanup continues.
+7. When the owner approves a photo, Joinara uploads that approved copy to the configured Drive folder with a stable upload key in `appProperties` and stores `drive_file_id`. Before an upload or retry, Joinara searches the folder for that same event ID + upload key. If a previous attempt created the file before timing out, Joinara reuses that remote file ID instead of creating a duplicate. If the create response is ambiguous, Joinara also reconciles immediately after the error.
+8. If the approval upload fails, the photo stays approved in local storage and the owner sees an error notice. Local storage remains the fallback; retrying later reconciles any remote copy first.
+9. Deleting or rejecting an approved photo removes the Drive copy first. If the row has no `drive_file_id` yet, Joinara reconciles by the stable upload key and deletes every matching Drive file, covering a create that succeeded before the response timed out. If Drive is disconnected or deletion fails, the local copy and media row are kept and an error is shown so nothing is orphaned. A Drive 404 is treated as already deleted and local cleanup continues.
+10. Photo mutations for the same event (approve, reject, delete, and event delete) use a short event-level lock. A concurrent request is refused with a "sedang diproses" error and changes nothing, so an in-flight upload cannot write a Drive copy after a rejection or deletion.
+11. Local file deletion is checked. If private local storage refuses to delete a media file, Joinara keeps the media row (and event, for event deletion), preserves its metadata, and shows an error instead of reporting success. Retry after local storage is healthy again.
 
 OAuth state and PKCE verifier are stored in the authenticated session and checked on callback. Callback routes require owner login. Owner A cannot see or change Owner B's connection, event, or media.
 

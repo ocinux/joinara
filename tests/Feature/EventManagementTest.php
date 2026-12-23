@@ -25,6 +25,23 @@ class EventManagementTest extends TestCase
         ], $overrides);
     }
 
+    public function test_create_and_edit_forms_render_template_cards(): void
+    {
+        $owner = User::factory()->create();
+        $event = $owner->events()->create($this->validPayload());
+
+        $this->actingAs($owner)->get('/events/create')
+            ->assertOk()
+            ->assertSee('class="event-form"', false)
+            ->assertSee('class="template-picker"', false)
+            ->assertSee('Sagara Minimal')
+            ->assertSee('Melati Nusantara');
+        $this->get("/events/{$event->id}/edit")
+            ->assertOk()
+            ->assertSee('class="event-form"', false)
+            ->assertSee('class="template-picker"', false);
+    }
+
     public function test_owner_can_create_event(): void
     {
         $owner = User::factory()->create();

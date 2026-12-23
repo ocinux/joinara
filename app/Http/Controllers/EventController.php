@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Event;
+use App\Services\MediaStorageManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -34,7 +35,7 @@ class EventController extends Controller
         'name' => ['required', 'string', 'max:255'],
         'event_type' => ['required', 'string', 'in:wedding,birthday,corporate,community,concert,other'],
         'template_key' => ['nullable', 'string', 'in:sagara,melati,senja,ruang,gema,arsip'],
-        'storage_provider' => ['required', 'string', 'in:local'],
+        'storage_provider' => ['required', 'string', 'in:local,google-drive'],
         'storage_folder' => ['nullable', 'string', 'max:255'],
         'starts_at' => ['required', 'date'],
         'location' => ['nullable', 'string', 'max:255'],
@@ -75,6 +76,7 @@ class EventController extends Controller
                 'template_key' => 'Template tidak tersedia untuk jenis event ini.',
             ]);
         }
+        $this->ensureDriveConnected($request, $payload['storage_provider']);
         $event = $request->user()->events()->create($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event dibuat.');
@@ -115,6 +117,7 @@ class EventController extends Controller
                 'template_key' => 'Template tidak tersedia untuk jenis event ini.',
             ]);
         }
+        $this->ensureDriveConnected($request, $payload['storage_provider']);
         $event->update($payload);
 
         return redirect()->route('events.show', $event)->with('status', 'Event diperbarui.');
@@ -122,25 +125,69 @@ class EventController extends Controller
 
     public function storage(Request $request, string $event): View
     {
-        return view('events.storage', ['event' => $request->user()->events()->findOrFail($event)]);
+        return view('events.storage', [
+            'event' => $request->user()->events()->findOrFail($event),
+            'connection' => $request->user()->storageConnection()->first(),
+            'driveConfigured' => app(\App\Services\GoogleDriveService::class)->configured(),
+        ]);
     }
 
     public function updateStorage(Request $request, string $event): RedirectResponse
     {
         $event = $request->user()->events()->findOrFail($event);
         $data = $request->validate([
-            'storage_provider' => ['nullable', 'in:local'],
+            'storage_provider' => ['required', 'in:local,google-drive'],
             'storage_folder' => ['nullable', 'string', 'max:255'],
         ]);
+        $this->ensureDriveConnected($request, $data['storage_provider']);
         $event->update($data);
 
         return redirect()->route('events.storage', $event)->with('status', 'Pengaturan penyimpanan disimpan.');
     }
 
-    public function destroy(Request $request, string $event): RedirectResponse
+    private function ensureDriveConnected(Request $request, string $provider): void
     {
-        $request->user()->events()->findOrFail($event)->delete();
+        if ($provider === 'google-drive' && $request->user()->storageConnection()->first()?->status !== 'connected') {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'storage_provider' => 'Hubungkan Google Drive terlebih dahulu sebelum memilihnya.',
+            ]);
+        }
+    }
 
-        return redirect()->route('events.index')->with('status', 'Event dihapus.');
+    public function destroy(Request $request, string $event, MediaStorageManager $storage): RedirectResponse
+    {
+        $event = $request->user()->events()->findOrFail($event);
+        $lock = $storage->lock($event);
+        if (! $lock) {
+            return redirect()->route('events.show', $event)
+                ->with('error', 'Event sedang diproses. Coba lagi sebentar.');
+        }
+
+        try {
+            foreach ($event->media()->get() as $item) {
+                $failure = $storage->deleteDriveCopies($event, $item);
+                if ($failure === 'disconnected') {
+                    return redirect()->route('events.show', $event)
+                        ->with('error', 'Event belum dihapus karena Google Drive tidak terhubung. Hubungkan kembali Drive lalu coba hapus lagi.');
+                }
+                if ($failure === 'failed') {
+                    return redirect()->route('events.show', $event)
+                        ->with('error', 'Event belum dihapus karena salinan Google Drive gagal dihapus. Coba lagi setelah koneksi Drive sehat.');
+                }
+            }
+
+            foreach ($event->media()->get() as $item) {
+                if (! $storage->deleteLocalFile($event, $item)) {
+                    return redirect()->route('events.show', $event)
+                        ->with('error', 'Event belum dihapus karena file lokal gagal dihapus. Coba lagi.');
+                }
+            }
+
+            $event->delete();
+
+            return redirect()->route('events.index')->with('status', 'Event dihapus.');
+        } finally {
+            $lock->release();
+        }
     }
 }

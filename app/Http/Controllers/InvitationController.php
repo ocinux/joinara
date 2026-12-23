@@ -122,7 +122,7 @@ class InvitationController extends Controller
             ->with('rsvp_guest_code', $guest->unique_code);
     }
 
-    /** Public photo upload — server-side MIME + size validation, stored as pending. */
+    /** Public photo upload — server-side MIME + size validation; stays pending and local until owner approval. */
     public function photos(Request $request, string $token): RedirectResponse
     {
         $event = $this->findOr404($token);
@@ -132,15 +132,18 @@ class InvitationController extends Controller
         ], self::PHOTO_MESSAGES);
 
         $file = $request->file('photo');
+        $uploadKey = Str::uuid()->toString();
+        $extension = strtolower($file->extension() ?: 'jpg');
         $path = $file->storeAs(
             'media/event-'.$event->id,
-            Str::uuid()->toString().'.'.strtolower($file->extension()),
+            $uploadKey.'.'.$extension,
             'local'
         );
 
+        // Pending guest photos never leave private local storage before owner approval.
         $event->media()->create(['path' => $path, 'status' => 'pending']);
 
-        Log::info('photo.uploaded', ['event_id' => $event->id]);
+        Log::info('photo.uploaded', ['event_id' => $event->id, 'storage' => 'local']);
 
         return back()->with('status', 'Foto terkirim dan menunggu persetujuan pemilik acara.');
     }

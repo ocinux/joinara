@@ -8,7 +8,7 @@ class Media extends Model
 {
     protected $table = 'media';
 
-    protected $fillable = ['event_id', 'guest_id', 'path', 'status'];
+    protected $fillable = ['event_id', 'guest_id', 'path', 'status', 'drive_file_id'];
 
     public function event()
     {

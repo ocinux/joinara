@@ -45,10 +45,21 @@
         update();
     })();
 </script>
+@php $driveConnected = auth()->user()->storageConnection()->first()?->status === 'connected'; @endphp
 <label class="label">Penyimpanan foto</label>
-<input type="hidden" name="storage_provider" value="local">
-<p class="muted">Penyimpanan Joinara aktif. Koneksi Google Drive belum tersedia; foto baru belum bisa diarahkan ke Drive.</p>
-<label class="label">Nama folder Google Drive (catatan saja, opsional)</label>
+<select name="storage_provider">
+    <option value="local" @selected(old('storage_provider', $event->storage_provider ?: 'local') === 'local')>Joinara private storage (default)</option>
+    @if ($driveConnected)
+        <option value="google-drive" @selected(old('storage_provider', $event->storage_provider) === 'google-drive')>Google Drive (terhubung)</option>
+    @endif
+</select>
+@if ($driveConnected)
+    <p class="muted">Google Drive sudah terhubung untuk akun Anda. File baru akan dibuat di folder yang terdaftar.</p>
+@else
+    <p class="muted">Penyimpanan lokal aktif. Hubungkan Google Drive dari halaman penyimpanan event untuk memilihnya.</p>
+@endif
+@error('storage_provider')<p class="error" role="alert">{{ $message }}</p>@enderror
+<label class="label">Catatan nama folder (opsional)</label>
 <input type="text" name="storage_folder" maxlength="255" value="{{ old('storage_folder', $event->storage_folder) }}" placeholder="Contoh: Acara 2027 / Gathering Tim" />
 <label class="label">Nama pasangan 1 <span class="muted">(opsional)</span></label>
 <input type="text" name="partner_1" maxlength="255" value="{{ old('partner_1', $event->partner_1) }}" />

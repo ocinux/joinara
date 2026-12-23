@@ -3,8 +3,8 @@
 @section('title', 'Ubah event — Joinara')
 @section('content')
     <h1>Ubah event</h1>
-    <div class="card">
-        <form method="POST" action="{{ route('events.update', $event) }}">
+    <div class="card event-form-card">
+        <form class="event-form" method="POST" action="{{ route('events.update', $event) }}">
             @csrf
             @method('PUT')
             @include('events._form', ['event' => $event])

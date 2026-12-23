@@ -54,6 +54,15 @@ a { color: #2563eb; }
     line-height: 1.5;
 }
 .invite { max-width: 26rem; margin: 0 auto; padding: var(--space-2); }
+.invite-template-sagara { --template-accent: #c76b4a; --template-ground: #f7f0e6; }
+.invite-template-melati { --template-accent: #6b7a5f; --template-ground: #edf0e8; }
+.invite-template-senja { --template-accent: #a85f43; --template-ground: #fff0d8; }
+.invite-template-ruang { --template-accent: #426b83; --template-ground: #edf2f5; }
+.invite-template-gema { --template-accent: #9a4a25; --template-ground: #f3e8dd; }
+.invite-template-arsip { --template-accent: #766957; --template-ground: #eeeae2; }
+.invitation-page[class*="invite-template-"] { background: var(--template-ground, var(--sand)); }
+.invitation-page[class*="invite-template-"] .invite-eyebrow,.invitation-page[class*="invite-template-"] .invite-date { color: var(--template-accent, var(--terracotta)); }
+.invitation-page[class*="invite-template-"] .invite-section { border-top: 3px solid var(--template-accent, var(--terracotta)); }
 .invite h1, .invite h2, .invite h3 { font-family: var(--font-heading); line-height: 1.2; }
 .invite h1 { font-size: clamp(2rem, 1.25rem + 3vw, 2.5rem); font-weight: 600; }
 .invite h2 { font-size: 1.75rem; }

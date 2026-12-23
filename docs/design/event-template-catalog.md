@@ -35,7 +35,7 @@ Template is a presentation preset, not a separate event type. Each template has 
 ### Template rules
 
 - Owner selects one template while creating/editing event. Default is `sagara` for backward compatibility.
-- Show only templates compatible with selected `event_type`; `other` shows `sagara` and `arsip`.
+- Show only templates compatible with selected `event_type`; `other` shows `sagara` and `arsip`. Compatibility matrix is defined by the catalog table above.
 - Selection uses preview cards with radio semantics: image preview, name, one-line intent, `Pilih template` state.
 - Template selection changes presentation tokens, not event fields, media, RSVP, guest list, or token URL.
 - Existing events without template value render `sagara`; migration must not require manual owner action.

@@ -31,9 +31,16 @@
                 input.disabled = !allowed;
                 if (!allowed) input.checked = false;
             });
-            if (!visible.some(option => option.querySelector('input').checked)) visible[0]?.querySelector('input').click();
+            if (!visible.some(option => option.querySelector('input').checked)) {
+                visible[0]?.querySelector('input').click();
+            }
         };
         type.addEventListener('change', update);
+        const query = new URLSearchParams(window.location.search);
+        if (query.has('template_key')) {
+            const requested = options.find(option => option.querySelector('input').value === query.get('template_key'));
+            if (requested && requested.dataset.types.split(',').includes(type.value)) requested.querySelector('input').checked = true;
+        }
         update();
     })();
 </script>

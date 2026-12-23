@@ -36,6 +36,23 @@ class EventManagementTest extends TestCase
         $this->assertSame($owner->id, $event->owner_id);
     }
 
+    public function test_owner_can_choose_compatible_event_template(): void
+    {
+        $owner = User::factory()->create();
+        $payload = $this->validPayload(['event_type' => 'concert', 'template_key' => 'gema']);
+
+        $this->actingAs($owner)->post('/events', $payload)->assertRedirect();
+        $this->assertDatabaseHas('events', ['name' => $payload['name'], 'event_type' => 'concert', 'template_key' => 'gema']);
+    }
+
+    public function test_owner_cannot_choose_incompatible_event_template(): void
+    {
+        $owner = User::factory()->create();
+        $this->actingAs($owner)->post('/events', $this->validPayload(['event_type' => 'concert', 'template_key' => 'sagara']))
+            ->assertSessionHasErrors('template_key');
+        $this->assertDatabaseCount('events', 0);
+    }
+
     public function test_owner_can_update_own_event(): void
     {
         $owner = User::factory()->create();

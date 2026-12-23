@@ -13,6 +13,7 @@
 @extends('layouts.invitation')
 
 @section('title', $event->name.' — Undangan')
+@section('template-class', 'invite-template-'.($event->template_key ?: 'sagara'))
 
 @section('content')
     <header class="invite-hero">

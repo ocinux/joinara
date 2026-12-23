@@ -43,6 +43,7 @@ class EventController extends Controller
         $event = new Event();
         if (array_key_exists($request->query('template_key'), self::TEMPLATES)) {
             $event->template_key = $request->query('template_key');
+            $event->event_type = $request->query('event_type', self::TEMPLATES[$event->template_key]['types'][0]);
         }
 
         return view('events.create', ['event' => $event]);
@@ -58,8 +59,10 @@ class EventController extends Controller
         ])->validate(self::RULES);
         $payload['template_key'] ??= 'sagara';
         $payload['storage_provider'] ??= 'local';
-        if (! in_array($payload['template_key'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
-            $payload['template_key'] = 'sagara';
+        if (! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'template_key' => 'Template tidak tersedia untuk jenis event ini.',
+            ]);
         }
         $event = $request->user()->events()->create($payload);
 
@@ -92,8 +95,10 @@ class EventController extends Controller
         ])->validate(self::RULES);
         $payload['template_key'] ??= 'sagara';
         $payload['storage_provider'] ??= 'local';
-        if (! in_array($payload['template_key'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
-            $payload['template_key'] = 'sagara';
+        if (! in_array($payload['event_type'], self::TEMPLATES[$payload['template_key']]['types'], true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'template_key' => 'Template tidak tersedia untuk jenis event ini.',
+            ]);
         }
         $event->update($payload);
 

@@ -8,17 +8,24 @@ Permintaan tamu masuk melalui kontak owner di halaman undangan (lihat
 
 ## Hapus satu event (semua tamu + RSVP + check-in ikut terhapus)
 
-1. Dashboard → buka event → **Hapus acara**.
-2. Database: baris `events`, `guests`, `rsvps`, `check_ins`, `media` terhapus
-   kaskade (foreign key `cascadeOnDelete`).
-3. File foto TIDAK ikut terhapus — bersihkan manual:
-
-```bash
-# dari root aplikasi Laravel; sesuaikan event-{id}
-rm -rf storage/app/private/media/event-1
-```
+1. Dashboard → buka event → **Hapus event**.
+2. Jika event punya foto yang sudah disalin ke Google Drive, Joinara menghapus
+   salinan Drive lebih dulu. Bila Google Drive terputus atau penghapusan Drive
+   gagal, event tidak dihapus dan pesan error ditampilkan; hubungkan kembali
+   Drive lalu ulangi. Ini mencegah salinan Drive yatim tanpa catatan aplikasi.
+3. Setelah salinan Drive beres, baris `events`, `guests`, `rsvps`, `check_ins`,
+   `media` terhapus kaskade dan file lokal di `media/event-{id}/` dibersihkan
+   otomatis oleh Joinara.
+4. Khusus pemulihan manual jika aplikasi tidak bisa dijalankan, periksa dulu
+   Drive dan hapus file yang tercatat di kolom `media.drive_file_id` sebelum
+   menjalankan `rm -rf storage/app/private/media/event-{id}`.
 
 ## Hapus satu tamu saja
+
+Untuk foto tamu yang masih ada di antrean media, hapus lewat dashboard:
+Event → **Foto Event** → **Hapus**. Jalur ini menghapus salinan lokal dan
+Drive sekaligus dengan aman. Setelah itu hapus tamu lewat dashboard atau
+tinker:
 
 ```bash
 php artisan tinker
@@ -26,16 +33,12 @@ php artisan tinker
 
 ```php
 $guest = App\Models\Guest::where('event_id', 1)->where('name', '<Nama tamu>')->first();
-
-// hapus foto milik tamu: baris DB + file fisik
-foreach (App\Models\Media::where('guest_id', $guest->id)->get() as $m) {
-    Storage::disk('local')->delete($m->path);
-    $m->delete();
-}
-
-// RSVP & check-in tamu terhapus kaskade bersama baris guest
-$guest->delete();
+$guest->delete(); // RSVP & check-in ikut kaskade; media lama menjadi tanpa guest_id
 ```
+
+Jangan menghapus baris `media` langsung lewat SQL/tinker bila `drive_file_id`
+masih terisi. Salinan Drive harus dihapus lebih dulu lewat dashboard atau
+Google Drive agar tidak meninggalkan file yatim.
 
 ## Hapus hanya RSVP (tamunya tetap)
 
@@ -47,3 +50,5 @@ App\Models\Rsvp::where('guest_id', $guest->id)->delete();
 
 Data disimpan sampai owner menghapusnya — tidak ada retensi otomatis di MVP.
 Backup berkala: salin file database SQLite + folder `storage/app/private`.
+File Google Drive yang dibuat lewat integrasi mengikuti retensi di akun Drive
+pemilik acara; Joinara tidak menghapus file Drive saat koneksi diputus.

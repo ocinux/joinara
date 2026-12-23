@@ -122,8 +122,8 @@ class InvitationController extends Controller
             ->with('rsvp_guest_code', $guest->unique_code);
     }
 
-    /** Public photo upload — server-side MIME + size validation, stored as pending. */
-    public function photos(Request $request, string $token, \App\Services\GoogleDriveService $drive): RedirectResponse
+    /** Public photo upload — server-side MIME + size validation; stays pending and local until owner approval. */
+    public function photos(Request $request, string $token): RedirectResponse
     {
         $event = $this->findOr404($token);
 
@@ -140,40 +140,12 @@ class InvitationController extends Controller
             'local'
         );
 
-        $media = $event->media()->create(['path' => $path, 'status' => 'pending']);
-        $driveFallback = false;
+        // Pending guest photos never leave private local storage before owner approval.
+        $event->media()->create(['path' => $path, 'status' => 'pending']);
 
-        if ($event->storage_provider === 'google-drive') {
-            $connection = $event->owner?->storageConnection;
-            if ($connection && $connection->status === 'connected' && $drive->configured()) {
-                try {
-                    $fileId = $drive->upload(
-                        $event,
-                        $connection,
-                        $path,
-                        'event-'.$event->id.'-'.$uploadKey.'.'.$extension,
-                        $file->getMimeType() ?: 'application/octet-stream',
-                        $uploadKey
-                    );
-                    $media->update(['drive_file_id' => $fileId]);
-                    $connection->update(['last_synced_at' => now()]);
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::warning('google_drive.upload_failed', [
-                        'event_id' => $event->id,
-                        'error' => class_basename($e),
-                    ]);
-                    $driveFallback = true;
-                }
-            } else {
-                $driveFallback = true;
-            }
-        }
+        Log::info('photo.uploaded', ['event_id' => $event->id, 'storage' => 'local']);
 
-        Log::info('photo.uploaded', ['event_id' => $event->id, 'storage' => $media->drive_file_id ? 'google-drive' : 'local']);
-
-        return back()->with('status', $driveFallback
-            ? 'Foto terkirim dan menunggu persetujuan pemilik acara. Google Drive belum tersedia, jadi file disimpan di penyimpanan lokal.'
-            : 'Foto terkirim dan menunggu persetujuan pemilik acara.');
+        return back()->with('status', 'Foto terkirim dan menunggu persetujuan pemilik acara.');
     }
 
     private function findOr404(string $token): Event

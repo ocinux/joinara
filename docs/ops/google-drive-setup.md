@@ -33,16 +33,18 @@ GOOGLE_DRIVE_FOLDER_ID=1_EUN6WWu2Kmxx_hhr5A8oF5s4gwC0Mqy
 3. Joinara stores an encrypted refresh token per owner; access tokens stay in memory only.
 4. Owner can press `Tes upload file kecil` to create one non-sensitive `joinara-test-*.txt` file in the configured folder without touching event photos or data.
 5. Owner selects `Google Drive` as the event's storage destination and saves.
-6. New guest photo uploads are written to local private storage first, then uploaded to the configured Drive folder with a stable upload key.
-7. If Drive fails, the photo stays safely in local storage and the guest sees a fallback notice.
+6. Guest photo uploads always land in private local storage as `pending`. Pending photos are never copied to Drive, even when the event uses Google Drive.
+7. When the owner approves a photo, Joinara uploads that approved copy to the configured Drive folder with a stable upload key and stores `drive_file_id`.
+8. If the approval upload fails, the photo stays approved in local storage and the owner sees an error notice. Local storage remains the fallback.
+9. Deleting or rejecting an approved photo removes the Drive copy first. If Drive is disconnected or deletion fails, the local copy and media row are kept and an error is shown so nothing is orphaned. A Drive 404 is treated as already deleted and local cleanup continues.
 
 OAuth state and PKCE verifier are stored in the authenticated session and checked on callback. Callback routes require owner login. Owner A cannot see or change Owner B's connection, event, or media.
 
 ## Disconnecting and deleting
 
-`Putuskan Google Drive` revokes the refresh token at Google when reachable, deletes Joinara's stored token, and moves that owner's Drive-selected events back to local storage. Files already in Drive are not deleted.
+`Putuskan Google Drive` revokes the refresh token at Google when reachable, deletes Joinara's stored token, and moves that owner's Drive-selected events back to local storage. Files already in Drive are not deleted. Reconnect Drive before deleting a media row that has a `drive_file_id`; Joinara will not delete local metadata while the Drive copy cannot be removed.
 
-Deleting a photo in Joinara removes the local private file; it does not delete the Drive copy. Drive deletion requires a separate explicit policy and confirmation flow.
+Test upload files `joinara-test-*.txt` are non-sensitive and can be deleted manually from Drive. They are not tracked in media. Joinara does not expose Drive files through public links; only the owner dashboard serves approved or pending local previews.
 
 ## Verification
 
@@ -52,4 +54,4 @@ Local tests mock Google endpoints and require no real Google account:
 php artisan test --filter='GoogleDrive|EventTemplateUpgrade|UploadValidation|PrivacyGate'
 ```
 
-Manual live check: configure the environment above, run `php artisan serve --port=8000`, connect Drive from an event storage page, press `Tes upload file kecil` and confirm `joinara-test-*.txt` appears in the configured Drive folder. Then select Google Drive and upload a photo through the guest invitation link. Confirm the media row has `drive_file_id` set.
+Manual live check: configure the environment above, run `php artisan serve --port=8000`, connect Drive from an event storage page, press `Tes upload file kecil` and confirm `joinara-test-*.txt` appears in the configured Drive folder. Then select Google Drive, upload a photo through the guest invitation link and confirm it is still pending/local with no Drive copy. Approve it from the owner media queue and confirm the file appears in Drive and the media row has `drive_file_id` set. Delete it and confirm both local and Drive copies are removed.

@@ -3,6 +3,9 @@
 @section('title', $event->name.' — Joinara')
 @section('content')
     <h1>{{ $event->name }}</h1>
+    @if (session('error'))
+        <p class="error" role="alert">{{ session('error') }}</p>
+    @endif
     <div class="card">
         <p><strong>Jenis:</strong> {{ ['wedding' => 'Pernikahan', 'birthday' => 'Ulang tahun', 'corporate' => 'Korporat', 'community' => 'Komunitas', 'concert' => 'Konser', 'other' => 'Lainnya'][$event->event_type] ?? 'Event' }}</p>
         <p><strong>Template:</strong> {{ \App\Http\Controllers\EventController::TEMPLATES[$event->template_key]['name'] ?? 'Sagara Minimal' }}</p>

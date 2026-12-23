@@ -17,6 +17,9 @@
     @if (session('status'))
         <p class="status" role="status">{{ session('status') }}</p>
     @endif
+    @if (session('error'))
+        <p class="error" role="alert">{{ session('error') }}</p>
+    @endif
 
     <p class="media-note">Foto dari tamu masuk sebagai "Menunggu" dan hanya terlihat oleh Anda sampai disetujui.</p>
 
@@ -54,6 +57,12 @@
                                 {{ $item->status === 'approved' ? 'Sudah disetujui' : 'Setujui' }}
                             </button>
                         </form>
+                        @if ($event->storage_provider === 'google-drive' && $item->status === 'approved' && ! $item->drive_file_id)
+                            <form method="POST" action="{{ route('media.approve', [$event, $item]) }}">
+                                @csrf @method('PATCH')
+                                <button type="submit" class="btn-outline">Coba unggah ke Drive</button>
+                            </form>
+                        @endif
                         <form method="POST" action="{{ route('media.reject', [$event, $item]) }}">
                             @csrf @method('PATCH')
                             <button type="submit" class="btn-outline" @disabled($item->status === 'rejected')>

@@ -18,7 +18,11 @@ class PrivacyGateTest extends TestCase
         $this->get('/privasi')->assertOk()
             ->assertSee('Data apa yang disimpan')
             ->assertSee('Siapa yang bisa mengakses')
-            ->assertSee('Cara meminta penghapusan');
+            ->assertSee('Cara meminta penghapusan')
+            ->assertSee('foto pending tidak diunggah ke Google Drive')
+            ->assertSee('menghapus salinan Google Drive bila foto pernah diunggah ke Drive')
+            ->assertDontSee('Data tidak dibagikan ke pihak lain')
+            ->assertDontSee('aplikasi berjalan di komputer pemilik acara');
     }
 
     public function test_privacy_page_is_linked_from_invitation_page(): void

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Event;
+use App\Models\Media;
 use App\Models\StorageConnection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -24,6 +25,8 @@ class GoogleDriveService
     private const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
     private const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+
+    private const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 
     public function configured(): bool
     {
@@ -107,6 +110,57 @@ class GoogleDriveService
         ];
 
         return $this->sendFile($accessToken, ['event_id' => $event->id], $metadata, $contents, $mime);
+    }
+
+    /** Only approved media may be copied to Drive; pending/rejected photos stay local. */
+    public function uploadApproved(Event $event, StorageConnection $connection, Media $media): string
+    {
+        if ($media->status !== 'approved' || (int) $media->event_id !== (int) $event->id) {
+            throw new GoogleDriveException('Hanya foto yang disetujui yang boleh diunggah ke Google Drive.');
+        }
+
+        $uploadKey = pathinfo($media->path, PATHINFO_FILENAME);
+        $extension = strtolower(pathinfo($media->path, PATHINFO_EXTENSION) ?: 'jpg');
+        $mime = match ($extension) {
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            default => 'image/jpeg',
+        };
+
+        return $this->upload(
+            $event,
+            $connection,
+            $media->path,
+            'event-'.$event->id.'-'.$uploadKey.'.'.$extension,
+            $mime,
+            $uploadKey
+        );
+    }
+
+    public function deleteFile(StorageConnection $connection, string $driveFileId): void
+    {
+        $driveFileId = trim($driveFileId);
+        if ($driveFileId === '' || str_contains($driveFileId, '/') || str_contains($driveFileId, '..')) {
+            throw new GoogleDriveException('ID file Google Drive tidak valid.');
+        }
+
+        $accessToken = $this->accessToken($connection);
+        $url = self::FILES_URL.'/'.rawurlencode($driveFileId);
+
+        try {
+            $response = Http::withToken($accessToken)->acceptJson()->timeout(20)->delete($url);
+        } catch (Throwable $e) {
+            Log::warning('google_drive.delete_failed', ['owner_id' => $connection->owner_id, 'reason' => 'network']);
+            throw new GoogleDriveException('Google Drive tidak dapat dihubungi.', 0, $e);
+        }
+
+        // Already gone from Drive means the local copy can be cleaned up safely.
+        if ($response->status() === 404 || $response->successful()) {
+            return;
+        }
+
+        Log::warning('google_drive.delete_failed', ['owner_id' => $connection->owner_id, 'status' => $response->status()]);
+        throw new GoogleDriveException('Google Drive gagal menghapus file.');
     }
 
     /** Non-sensitive connection check: creates a small text file in the configured folder. */
